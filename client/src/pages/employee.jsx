@@ -9,14 +9,22 @@ import RegisterPage from "./componants/registerUserPage";
 export default function Employee(){
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [showForm, setShowForm] = useState(false)
-    const naviagte = useNavigate();
-    const loggedIn = localStorage.getItem("loggedIn")
-    
-    useEffect(()=>{
-        if(!loggedIn){
-            naviagte('/')
+    const navigate = useNavigate();
+
+    useEffect(() => {
+        const userRole = localStorage.getItem("jobRole");
+
+        if (userRole === "Component-parts-SK") {
+            navigate("/inventory", { replace: true });
         }
-    })
+        if (userRole === "Finishing-goods-SK") {
+            navigate("/finishedGoods", { replace: true });
+        }
+        if (userRole === "Factory-Staff") {
+            navigate("/reports", { replace: true });
+        }
+    }, [navigate]);
+
     return<>
     <div  className=" flex h-screen bg-[#e0edfa] font-sans overflow-hidden relative">
         <NavBar sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} />

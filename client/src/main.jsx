@@ -12,6 +12,8 @@ import UserProfile from './pages/userProfile.jsx';
 import FinishedGoods from './pages/finishedGoods.jsx'
 import WideTableComponent from './pages/componants/deliverProduct.jsx';
 import NotFoundAnimated from './pages/componants/notFound.jsx';
+import ForgotPassword from './pages/componants/ForgotPassword.jsx';
+import ResetPassword from './pages/componants/ResetPassword.jsx';
 
 const router = createBrowserRouter([
   {
@@ -41,6 +43,14 @@ const router = createBrowserRouter([
   {
     path : '/profile',
     element : <UserProfile/>
+  },
+  {
+    path: "/forgot-password",
+    element: <ForgotPassword />
+  },
+  {
+    path: "/reset-password",
+    element: <ResetPassword />
   },
   {
     path: '*',  // This catches all undefined routes

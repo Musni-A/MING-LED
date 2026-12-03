@@ -12,10 +12,13 @@ export default function Inventory(){
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [partsHistoryViewerOpen, setPartsHistoryViewerOpen] = useState(false)
-  const loggedIn = localStorage.getItem('loggedIn');
+  const jobRole = localStorage.getItem('jobRole');
     useEffect(()=>{
-      if(!loggedIn){
-        navigate('/')
+      if(jobRole === "Finishing-goods-SK"){
+        navigate('/finishedGoods');
+      }
+      if(jobRole === "Factory-Staff"){
+        navigate('/reports');
       }
     })
 

@@ -1,5 +1,5 @@
 // import { useState } from "react";
-import { getAllUsers } from "../../api/userAPI"
+import { getAllUsers, checkUser } from "../../api/userAPI"
 // import { getLightType } from "../../api/lightTypeAPI";
 import { getLightWatts } from "../../api/lightAPI";
 import { getFinishingGoodsHistory } from "../../api/finishingGoodsHistory";
@@ -22,12 +22,15 @@ export const fetchUserData = async (setLoading, setUsers, toast, navigate) =>{
       });
 }
 
-export const fetchLightWattsData = async (setLightWatts, toast) => {
+export const fetchLightWattsData = async (setLightWatts, toast, navigate) => {
   try {
     const wattsRes = await getLightWatts();
     setLightWatts(wattsRes.data);
   } catch (err) {
     toast.error(err.message);
+    if (err.response && err.response.status === 401) {
+      handleLogout(navigate);
+    }
   }
 };
 
@@ -40,4 +43,18 @@ export const fetchFinishingGoodsHistoryData = async (setLightWatts, toast, setFi
       console.error("Error fetching finishing goods history:", err);
       toast.error("Failed to load delivery history");
     }
+};
+
+export const checkUserAuthentication = async (navigate, toast) => {
+  try {
+    const res = await checkUser();
+    if (!res.data || !res.data._id) {
+      toast.error("User not authenticated. Please log in.");
+      navigate('/');
+    }
+  } catch (err) {
+    console.error("Error checking user authentication:", err);
+    toast.error("Failed to verify user authentication. Please log in.");
+    navigate('/');
+  }
 };

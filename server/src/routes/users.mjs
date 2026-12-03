@@ -56,9 +56,6 @@ router.post('/login', async (req, res) => {
                     console.error("Session save error:", err);
                     return res.status(500).json({ message: "Session save failed" });
                 }
-
-                console.log("Session saved:", req.sessionID);
-
                 try {
                     const sendUser = await User.findById(user._id)
                         .select("-password -username");
@@ -124,7 +121,6 @@ router.post('/register', userValidation, async (req, res) => {
 // Other routes (users, users/:id, patch, delete) — unchanged
 router.get('/users', isAuthenticated, async (req, res) => {
     try {
-        console.log("User ID:", req.session.userId);
         const users = await User.find().select('-password -username');
         res.status(200).json(users);
     } catch (err) {

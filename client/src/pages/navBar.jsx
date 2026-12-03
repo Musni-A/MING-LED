@@ -48,12 +48,20 @@ export default function NavBar({ sidebarOpen, setSidebarOpen }) {
   const navItems = [
     // Dashboard - Unified View
     
+    // Employee Management
+    {
+      icon: <User size={20} />,
+      label: "Employee",
+      path: "/employee",
+      showFor: ["Admin"],
+      badge: null,
+    },
     // Stock Management - Finishing Goods
     {
       icon: <PackageCheckIcon size={20} />,
       label: "Finishing Goods",
       path: "/finishedGoods",
-      showFor: ["Admin", "Manager", "Finishing Goods Store keeper", "HR", "Assist-Accountant"],
+      showFor: ["Admin", "Finishing-goods-SK"],
       badge: null,
     },
     // Stock Management - Parts Inventory
@@ -61,7 +69,7 @@ export default function NavBar({ sidebarOpen, setSidebarOpen }) {
       icon: <Repeat2Icon size={20} />,
       label: "Parts Inventory",
       path: "/inventory",
-      showFor: ["Admin", "Componant Parts Store keeper", "Assist-Accountant"],
+      showFor: ["Admin", "Component-parts-SK"],
       badge: null,
     },
     // Stock Reports
@@ -69,15 +77,7 @@ export default function NavBar({ sidebarOpen, setSidebarOpen }) {
       icon: <TrendingUp size={20} />,
       label: "Reports",
       path: "/reports",
-      showFor: ["Admin", "Manager", "Assist-Accountant"],
-      badge: null,
-    },
-    // Employee Management
-    {
-      icon: <User size={20} />,
-      label: "Employee",
-      path: "/employee",
-      showFor: ["Admin", "HR", "Assist-Accountant"],
+      showFor: ["Admin"],
       badge: null,
     },
     // Device Sync (Admin only)
@@ -85,7 +85,7 @@ export default function NavBar({ sidebarOpen, setSidebarOpen }) {
       icon: <Wifi size={20} />,
       label: "Device Sync",
       path: "/settings",
-      showFor: ["Admin", "Manager"],
+      showFor: ["Admin"],
     },
   ];
 
@@ -98,16 +98,12 @@ export default function NavBar({ sidebarOpen, setSidebarOpen }) {
     switch (jobRole) {
       case "Admin":
         return "bg-red-500/20 text-red-300 border-red-500/30";
-      case "Manager":
+      case "Component-parts-SK":
         return "bg-blue-500/20 text-blue-300 border-blue-500/30";
-      case "HR":
+      case "Finishing-goods-SK":
         return "bg-purple-500/20 text-purple-300 border-purple-500/30";
-      case "Finishing Goods Store keeper":
+      case "Factory-Staff":
         return "bg-amber-500/20 text-amber-300 border-amber-500/30";
-      case "Componant Parts Store keeper":
-        return "bg-emerald-500/20 text-emerald-300 border-emerald-500/30";
-      case "Assist-Accountant":
-        return "bg-cyan-500/20 text-cyan-300 border-cyan-500/30";
       default:
         return "bg-slate-500/20 text-slate-300 border-slate-500/30";
     }

@@ -246,7 +246,7 @@ export default function RegisterPage({ setShowForm, setLoading, setUsers }) {
                         required
                       >
                         <option value="">Select Department</option>
-                        {["Admin", "Sales", "Factory"].map(o => (
+                        {["Admin", "Store-keeper", "Factory"].map(o => (
                           <option key={o} value={o}>{o}</option>
                         ))}
                       </select>
@@ -271,18 +271,11 @@ export default function RegisterPage({ setShowForm, setLoading, setUsers }) {
                       >
                         <option value="">Select Job Role</option>
                         {[
-                          "Accountant", 
-                          "Assist-Accountant", 
-                          "Operation-Manager", 
-                          "Head of Operation", 
-                          "Componant Parts Store keeper", 
-                          "Finishing Goods Store keeper", 
-                          "Warranty Incharge", 
-                          "Assemler", 
-                          "Factory Manager", 
-                          "Supervisor", 
-                          "Sales man"
-                        ].map(o => (
+                          form.department === "Admin" ? "Admin" : null,
+                          form.department === "Store-keeper" ? "Component-parts-SK" : null,
+                          form.department === "Store-keeper" ? "Finishing-goods-SK" : null,
+                          form.department === "Factory" ? "Factory-Staff" : null
+                        ].filter(Boolean).map(o => (
                           <option key={o} value={o}>{o}</option>
                         ))}
                       </select>

@@ -11,12 +11,10 @@ function LoginPage() {
   // Role-based routing function
   const getDashboardRoute = (jobRole) => {
     const roleRoutes = {
-      'manager': '/reports',
-      'supervisor': '/employee',
-      'Componant Parts Store keeper': '/inventory',
-      'technician': '/inventory',
-      'staff': '/Attendence',
-      'Assist-Accountant' : '/employee'
+      'Admin': '/employee',
+      'Component-parts-SK': '/inventory',
+      'Finishing-goods-SK': '/finishedGoods',
+      // 'Factory-Staff': '/inventory',
     };
     
     // If jobRole exists in map, use it, otherwise default to /finishedGoods
@@ -139,6 +137,9 @@ function LoginPage() {
                 </button>
               </div>
             </form>
+            <Link to="/forgot-password">
+              Forgot Password?
+            </Link>
 
             <p className="text-center text-slate-600 text-sm mt-2">
               Secure access for MING team members
