@@ -17,7 +17,7 @@ const NotFound = () => {
         <div className="bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
           
           {/* Decorative Header */}
-          <div className="relative h-32 bg-gradient-to-r from-indigo-600 to-purple-600 flex items-center justify-center">
+          <div className="relative h-32 bg-gradient-to-r from-[#122738] to-blue-600 flex items-center justify-center">
             <div className="absolute inset-0 opacity-10">
               <svg className="w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none">
                 <pattern id="grid" width="10" height="10" patternUnits="userSpaceOnUse">
@@ -61,7 +61,7 @@ const NotFound = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
               <Link
                 to="/"
-                className="flex items-center justify-center gap-2 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium transition-all shadow-sm hover:shadow-md"
+                className="flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-[#122738] to-blue-600 hover:to-blue-700 text-white rounded-xl font-medium transition-all shadow-sm hover:shadow-md"
               >
                 <Home size={18} />
                 Back to Dashboard
@@ -81,7 +81,7 @@ const NotFound = () => {
               <input
                 type="text"
                 placeholder="Search for what you're looking for..."
-                className="w-full pl-10 pr-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all"
+                className="w-full pl-10 pr-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     window.location.href = `/search?q=${e.target.value}`;
@@ -94,19 +94,19 @@ const NotFound = () => {
           {/* Footer Links */}
           <div className="px-8 py-4 bg-slate-50 border-t border-slate-200">
             <div className="flex flex-wrap justify-center gap-6 text-sm">
-              <Link to="/" className="text-slate-600 hover:text-indigo-600 transition-colors">
+              <Link to="/" className="text-slate-600 hover:text-blue-600 transition-colors">
                 Dashboard
               </Link>
-              <Link to="/users" className="text-slate-600 hover:text-indigo-600 transition-colors">
+              <Link to="/users" className="text-slate-600 hover:text-blue-600 transition-colors">
                 Users
               </Link>
-              <Link to="/attendance" className="text-slate-600 hover:text-indigo-600 transition-colors">
+              <Link to="/attendance" className="text-slate-600 hover:text-blue-600 transition-colors">
                 Attendance
               </Link>
-              <Link to="/zkteco" className="text-slate-600 hover:text-indigo-600 transition-colors">
+              <Link to="/zkteco" className="text-slate-600 hover:text-blue-600 transition-colors">
                 ZKTeco
               </Link>
-              <Link to="/settings" className="text-slate-600 hover:text-indigo-600 transition-colors">
+              <Link to="/settings" className="text-slate-600 hover:text-blue-600 transition-colors">
                 Settings
               </Link>
             </div>

@@ -5,7 +5,7 @@ import { getLightWatts } from "../../api/lightAPI";
 import { getFinishingGoodsHistory } from "../../api/finishingGoodsHistory";
 import {handleLogout} from "./logout"
 
-export const fetchUserData = async (setLoading, setUsers, toast, navigate) =>{
+export const fetchUserData = async (setLoading, setUsers, toast) =>{
     getAllUsers()
       .then((res) => {
         setUsers(res.data);
@@ -16,21 +16,15 @@ export const fetchUserData = async (setLoading, setUsers, toast, navigate) =>{
         toast.error(errorMessage);
         setLoading(false);
         console.error("Error fetching users:", err);
-        if (err.response && err.response.status === 401) {
-          handleLogout(navigate);
-        }
       });
 }
 
-export const fetchLightWattsData = async (setLightWatts, toast, navigate) => {
+export const fetchLightWattsData = async (setLightWatts, toast) => {
   try {
     const wattsRes = await getLightWatts();
     setLightWatts(wattsRes.data);
   } catch (err) {
     toast.error(err.message);
-    if (err.response && err.response.status === 401) {
-      handleLogout(navigate);
-    }
   }
 };
 
@@ -50,7 +44,6 @@ export const checkUserAuthentication = async (navigate, toast) => {
     const res = await checkUser();
     if (!res.data || !res.data._id) {
       toast.error("User not authenticated. Please log in.");
-      navigate('/');
     }
   } catch (err) {
     console.error("Error checking user authentication:", err);

@@ -12,6 +12,17 @@ const usersSchema = new mongoose.Schema({
         trim: true,
         unique: true
     },
+    email: {
+        type: String,
+        trim: true,
+        lowercase: true,
+        unique: true,
+        sparse: true
+    },
+    emailVerifiedAt: {
+        type: Date,
+        default: null
+    },
     age: {
         type: Number,
         default: null

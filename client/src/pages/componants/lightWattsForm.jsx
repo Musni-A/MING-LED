@@ -1,234 +1,318 @@
-import { useState } from "react"
-import toast, { Toaster } from "react-hot-toast";
+import { useRef, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import { LoaderCircle, Package, Save, X, Zap } from "lucide-react";
+import toast from "react-hot-toast";
+
 import { createLightWatts } from "../../api/lightAPI";
-import { LoaderIcon } from "lucide-react";
 
-export default function LightWatts({showForm, setShowForm, fetchData, lightTypes}) {
+const EMPTY_FORM = {
+  typeName: "",
+  watts: "",
+  parts: [],
+};
 
-  const [selectedType, setSelectedType] = useState(null)
-  const [loading, setLoading] = useState(false)
+const inputClass =
+  "min-h-11 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 " +
+  "text-sm text-slate-900 outline-none placeholder:text-slate-400 " +
+  "focus:border-blue-600 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100";
 
-  const [formData, setFormData] = useState({
-    typeName: '',
-    watts: '',
-    parts: []
-  })
+const buttonClass =
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 " +
+  "text-sm font-semibold transition-colors focus-visible:outline " +
+  "focus-visible:outline-2 focus-visible:outline-offset-2 " +
+  "focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50";
 
-  const handleTypeNameOnChange = (e) => {
-    const {name, value} = e.target;
-    setFormData(prev => ({...prev, [name]: value}))
-    console.log(formData);
+export default function LightWatts({
+  showForm,
+  setShowForm,
+  fetchData,
+  lightTypes = [],
+}) {
+  const [formData, setFormData] = useState(EMPTY_FORM);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const saving = useRef(false);
+  const reduceMotion = useReducedMotion();
+
+  function closeForm() {
+    if (saving.current) return;
+
+    setFormData(EMPTY_FORM);
+    setError("");
+    setShowForm(false);
   }
 
-  const handlePartsNameOnChange = (index, field, value) => {
-    const updatedParts = [...formData.parts];
-    updatedParts[index] = {
-      ...updatedParts[index],
-      [field]: value
-    };
-    
-    setFormData(prev => ({
-      ...prev,
-      parts: updatedParts
-    }))
-    console.log(updatedParts);
+  function handleTypeSelect(event) {
+    const type = lightTypes.find(
+      (item) => item.typeName === event.target.value
+    );
+
+    setFormData((previous) => ({
+      ...previous,
+      typeName: type?.typeName ?? "",
+      parts: (type?.parts ?? []).map((part) => ({
+        partsName: part.partsName || part.name || "",
+        quantity: "",
+      })),
+    }));
+    setError("");
   }
 
-  const handleSubmit = async () => {
+  function updateQuantity(index, quantity) {
+    setFormData((previous) => ({
+      ...previous,
+      parts: previous.parts.map((part, partIndex) =>
+        partIndex === index ? { ...part, quantity } : part
+      ),
+    }));
+    setError("");
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    if (saving.current) return;
+
+    const watts = formData.watts.trim();
+
+    if (!formData.typeName || !watts) {
+      setError("Select a product type and enter a wattage.");
+      return;
+    }
+
+    const parts = formData.parts.map(({ partsName, quantity }) => ({
+      partsName,
+      quantity: quantity === "" ? "0" : quantity,
+    }));
+
+    const invalidQuantity = parts.some(({ quantity }) => {
+      const count = Number(quantity);
+      return !Number.isSafeInteger(count) || count < 0;
+    });
+
+    if (invalidQuantity) {
+      setError("Enter a whole number of zero or more for each part.");
+      return;
+    }
+
+    saving.current = true;
     setLoading(true);
+    setError("");
+
     try {
-      const submitData = {
-        ...formData,
-        typeName: selectedType?.typeName || formData.typeName
-      }
-      
-      const response = await createLightWatts(submitData)
-      if(response){
-        setLoading(false);
-        setShowForm(false)
-        toast.success("Success")
-        await fetchData()
-      }
-      setFormData({
-        typeName: '',
-        watts: '',
-        parts: []
-      })
-      setSelectedType(null)
+      await createLightWatts({
+        typeName: formData.typeName,
+        watts,
+        parts,
+      });
+    } catch (err) {
+      setError(
+        err?.response?.data?.Msg ||
+          err?.response?.data?.message ||
+          "Could not save the watt variant. Please try again."
+      );
+      return;
+    } finally {
+      saving.current = false;
+      setLoading(false);
     }
-    catch(err) {
-      toast.error(err.response?.data?.Msg || err.response?.Msg || "Something went wrong")
-      console.log(err.response)
+
+    toast.success(`${watts} variant created.`);
+    closeForm();
+
+    try {
+      await fetchData();
+    } catch {
+      toast.error("Variant saved. Refresh the inventory to see it.");
     }
   }
 
-  const handleTypeSelect = (type) => {
-    setSelectedType(type)
-    
-    // Initialize parts with the selected type's parts AND empty values for quantity
-    const initializedParts = type.parts.map(part => ({
-      partsName: part.partsName || part.name || '', // Handle whatever your API returns
-      quantity: '' // Start with empty quantity
-    }))
-    
-    setFormData(prev => ({
-      ...prev,
-      typeName: type.typeName,
-      parts: initializedParts
-    }))
-  }
+  if (!showForm) return null;
 
   return (
-    <div className={`w-full max-w-xl bg-white rounded-2xl border border-slate-200 p-6 shadow-2xl duration-300 transition-transform ${showForm ? 'scale-100' : 'scale-95 pointer-events-none'} `}>
-      <Toaster />
+    
+    <motion.form
+      onSubmit={handleSubmit}
+      aria-label="Create watt variant"
+      aria-busy={loading}
+      initial={reduceMotion ? false : { opacity: 0, y: 10, scale: 0.99 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ duration: reduceMotion ? 0 : 0.22, ease: "easeOut" }}
+      className="w-full min-w-0 max-w-xl rounded-2xl border border-slate-200
+        bg-white text-slate-900 shadow-xl"
+    >
+      <header className="flex items-start justify-between gap-3 rounded-t-2xl bg-[#122738] p-4 text-white sm:p-5">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/15">
+            <Zap size={20} aria-hidden="true" />
+          </span>
 
-          {/* Header */}
-          <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-linear-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center shadow-md">
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 2v20" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
-              </div>
-              <div>
-                <h3 className="font-bold text-slate-800 text-base">New Watts</h3>
-                <p className="text-xs text-slate-400 font-medium">Define a new watts type with its parts</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => { setShowForm(false); setSelectedType(null); }}
-              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors"
-            >
-              ✕
-            </button>
+          <div>
+            <h3 className="text-lg font-semibold">New watt variant</h3>
+            <p className="mt-0.5 text-sm text-slate-200">
+              Choose a light type and enter its starting stock.
+            </p>
           </div>
-
-          <div className="flex flex-col gap-4 ">
-
-          {/* Type Name - Show as disabled text since it comes from selection */}
-          <div className="flex justify-between gap-1">
-            <div className="flex flex-col gap-1">
-              <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1.5">Type Name *</label>
-              <div className="relative">
-                <select 
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 text-slate-800 text-sm outline-none focus:border-blue-400 transition-colors appearance-none cursor-pointer"
-                  onChange={(e) => {
-                    const type = lightTypes.find(t => t.typeName === e.target.value)
-                    handleTypeSelect(type)
-                  }}
-                  value={selectedType?.typeName || ''}
-                >
-                  <option value="" disabled className="text-gray-500">Select a type</option>
-                  {lightTypes.map((type) => (
-                    <option key={type._id} value={type.typeName} className="text-slate-800">
-                      {type.typeName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            {/* Display selected type name (readonly) */}
-            {selectedType && (
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs text-[#7b9fd4] font-semibold uppercase tracking-wide">Selected Type</label>
-                <input 
-                  value={selectedType.typeName} 
-                  disabled
-                  className="bg-white/5 border sm:w-full w-35 border-white/10 rounded-xl px-4 py-3 text-white/60 text-sm outline-none cursor-not-allowed"
-                />
-              </div>
-            )}
-          </div>
-
-          
-
-          <div className="flex flex-col gap-1.5">
-            <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1.5">Watts</label>
-            <input 
-              value={formData.watts} 
-              name="watts" 
-              onChange={handleTypeNameOnChange} 
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 text-slate-800 text-sm outline-none placeholder:text-slate-350 focus:border-blue-400 transition-colors"
-              type="text" 
-              placeholder="Enter wattage"
-            />
-          </div>
-
-          {/* Parts Section */}
-          <div className="flex flex-col gap-3">
-            <label className="text-xs text-[#7b9fd4] font-semibold uppercase tracking-wide">Parts & Quantities</label>
-
-            {/* Part items */}
-            <div className="flex flex-col gap-2 max-h-44 overflow-y-auto custom-scrollbar">
-              {selectedType && formData.parts.length > 0 && (
-                <div className="flex flex-col gap-2 mr-3">
-                  {formData.parts.map((part, index) => (
-                    <div key={index} className="flex items-center gap-2">
-                      <span className="text-slate-500 text-xs font-semibold w-5">{index + 1}.</span>
-                      
-                      {/* Part Name - Display only (from selected type) */}
-                      <div className="flex-1 flex items-center gap-2 bg-slate-50 border border-slate-150 rounded-xl px-3 py-2">
-                        <input
-                          value={part.partsName}
-                          disabled
-                          className="bg-transparent w-20 text-slate-800/70 text-sm outline-none flex-1 cursor-not-allowed"
-                        />
-                      </div>
-                      
-                      {/* Quantity - Editable */}
-                      <div className="flex-1 flex items-center gap-2 bg-slate-50 border border-slate-150 rounded-xl px-3 py-2 focus-within:border-blue-400">
-                        <input
-                          value={part.quantity}
-                          onChange={(e) => handlePartsNameOnChange(index, 'quantity', e.target.value)}
-                          type="number"
-                          placeholder="Enter quantity"
-                          className="bg-transparent w-10 text-slate-800 text-sm outline-none flex-1 placeholder:text-slate-350"
-                          min="0"
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              
-              {!selectedType && lightTypes.length > 0 && (
-                <div className="text-center py-8 text-gray-500">
-                  Please select a product type to view its parts
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Submit */}
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
-              <button
-                onClick={() => {
-                  setShowForm(false)
-                  setSelectedType(null)
-                  setFormData({
-                    typeName: '',
-                    watts: '',
-                    parts: []
-                  })
-                }}
-                className="px-4 py-2 rounded-xl text-slate-500 hover:bg-slate-100 text-xs font-bold transition-colors"
-              >
-                Cancel
-              </button>
-              {loading ? (
-                <div className="px-5 py-2.5 rounded-xl bg-linear-to-r from-blue-600 to-indigo-700 text-white text-xs font-bold shadow-md">
-                  <LoaderIcon className="animate-spin mx-auto" />
-                </div>
-              ) : (
-                <button 
-                  onClick={handleSubmit} 
-                  disabled={!selectedType || !formData.watts}
-                  className="px-5 py-2.5 rounded-xl bg-linear-to-r from-blue-600 to-indigo-700 text-white text-xs font-bold shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  Save Watts
-                </button>
-              )}
-            </div>
         </div>
-    </div>
-  )
+
+        <button
+          type="button"
+          onClick={closeForm}
+          disabled={loading}
+          aria-label="Close watt variant form"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-xl
+            text-slate-200 hover:bg-white/10 hover:text-white
+            focus-visible:outline focus-visible:outline-2
+            focus-visible:outline-offset-2 focus-visible:outline-white
+            disabled:opacity-50"
+        >
+          <X size={19} aria-hidden="true" />
+        </button>
+      </header>
+
+      <fieldset disabled={loading} className="min-w-0 space-y-5 p-4 sm:p-5">
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+          <label className="block min-w-0">
+            <span className="mb-1.5 block text-sm font-semibold text-[#122738]">
+              Product type
+            </span>
+
+            <select
+              required
+              name="typeName"
+              value={formData.typeName}
+              onChange={handleTypeSelect}
+              className={inputClass}
+            >
+              <option value="">Select a product type</option>
+
+              {lightTypes.map((type) => (
+                <option key={type._id} value={type.typeName}>
+                  {type.typeName}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block min-w-0">
+            <span className="mb-1.5 block text-sm font-semibold text-[#122738]">
+              Wattage
+            </span>
+
+            <input
+              required
+              type="text"
+              name="watts"
+              value={formData.watts}
+              onChange={(event) => {
+                const watts = event.target.value;
+                setFormData((previous) => ({ ...previous, watts }));
+                setError("");
+              }}
+              placeholder="e.g. 9W"
+              className={inputClass}
+            />
+          </label>
+        </div>
+
+        <section aria-label="Starting parts stock" className="space-y-3">
+          <h4 className="text-sm font-semibold text-[#122738]">
+            Starting parts stock
+          </h4>
+
+          {formData.parts.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-5 text-center">
+              <Package
+                size={21}
+                aria-hidden="true"
+                className="mx-auto mb-2 text-slate-500"
+              />
+              <p className="text-sm text-slate-600">
+                {lightTypes.length === 0
+                  ? "Create a light type before adding a watt variant."
+                  : formData.typeName
+                    ? "This product type has no configured parts."
+                    : "Select a product type to see its parts."}
+              </p>
+            </div>
+          ) : (
+            <>
+              <p className="text-xs text-slate-600">
+                Leave a quantity blank to start that part at zero.
+              </p>
+
+              <ul key={formData.typeName} className="space-y-2">
+                {formData.parts.map((part, index) => (
+                  <motion.li
+                    key={index}
+                    initial={reduceMotion ? false : { opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      duration: reduceMotion ? 0 : 0.18,
+                      delay: reduceMotion ? 0 : Math.min(index, 4) * 0.035,
+                      ease: "easeOut",
+                    }}
+                    className="grid grid-cols-[minmax(0,1fr)_6rem] items-center
+                      gap-3 rounded-xl border border-slate-200 bg-slate-50
+                      p-2.5 sm:grid-cols-[minmax(0,1fr)_8rem]"
+                  >
+                    <span className="min-w-0 break-words pl-1 text-sm font-medium text-slate-800">
+                      {part.partsName || `Part ${index + 1}`}
+                    </span>
+
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      inputMode="numeric"
+                      aria-label={`Starting quantity for ${part.partsName || `part ${index + 1}`}`}
+                      value={part.quantity}
+                      onChange={(event) =>
+                        updateQuantity(index, event.target.value)
+                      }
+                      placeholder="0"
+                      className={`${inputClass} text-right tabular-nums`}
+                    />
+                  </motion.li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+
+        {error && (
+          <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+            {error}
+          </p>
+        )}
+
+        <footer className="grid gap-2 border-t border-slate-200 pt-4 sm:flex sm:justify-end">
+          <button
+            type="button"
+            onClick={closeForm}
+            className={`${buttonClass} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}
+          >
+            Cancel
+          </button>
+
+          <motion.button
+            type="submit"
+            disabled={loading || !formData.typeName || !formData.watts.trim()}
+            whileTap={reduceMotion || loading ? undefined : { scale: 0.97 }}
+            className={`${buttonClass} bg-gradient-to-r from-[#122738] to-[#2563eb] text-white hover:from-[#183a4d] hover:to-[#1d4ed8]`}
+          >
+            {loading ? (
+              <LoaderCircle
+                size={16}
+                className="motion-safe:animate-spin"
+                aria-hidden="true"
+              />
+            ) : (
+              <Save size={16} aria-hidden="true" />
+            )}
+            {loading ? "Saving…" : "Save watt variant"}
+          </motion.button>
+        </footer>
+      </fieldset>
+    </motion.form>
+  );
 }

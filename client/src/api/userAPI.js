@@ -14,3 +14,16 @@ export const findUser = (id) => API.get(`/users/${id}`)
 export const updateUser = (id, data, upType) => API.patch(`/users/${id}`, {data, upType})
 export const loggedOut = () => API.post('/logout')
 export const checkUser = () => API.get('/me')
+export const requestEmailOtp = (email, currentPassword) =>
+  API.post('/users/me/email-otp', { email, currentPassword })
+export const verifyEmailOtp = (otp) =>
+  API.post('/users/me/email-otp/verify', { otp })
+export const requestPasswordOtp = (currentPassword) =>
+  API.post('/users/me/password-otp', { currentPassword })
+export const verifyPasswordOtp = (otp) =>
+  API.post('/users/me/password-otp/verify', { otp })
+export const uploadProfileImage = (file) => {
+  const formData = new FormData()
+  formData.append('profileImage', file)
+  return API.post('/users/me/profile-image', formData)
+}

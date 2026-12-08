@@ -1,465 +1,528 @@
-import React, { useState } from "react";
+import { useRef, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  KeyRound,
+  LoaderCircle,
+  RefreshCw,
+  UserPlus,
+} from "lucide-react";
+import toast from "react-hot-toast";
+
 import { createUser } from "../../api/userAPI";
-import toast, { Toaster } from "react-hot-toast";
 import { fetchUserData } from "../commonFun/fetchData";
 
-import { 
-  UserPlus, 
-  User, 
-  Hash, 
-  Phone, 
-  Building, 
-  Briefcase, 
-  MapPin, 
-  Lock, 
-  RefreshCw, 
-  Copy, 
-  Check, 
-  X, 
-  Key, 
-  CheckCircle2, 
-  ArrowRight,
-  ShieldCheck
-} from "lucide-react";
+const DEPARTMENT_ROLES = {
+  Admin: ["Admin"],
+  "Store-keeper": ["Component-parts-SK", "Finishing-goods-SK"],
+  Factory: ["Factory-Staff"],
+};
+
+const DISPLAY_LABELS = {
+  "Store-keeper": "Storekeeping",
+  "Component-parts-SK": "Component parts storekeeper",
+  "Finishing-goods-SK": "Finished goods storekeeper",
+  "Factory-Staff": "Factory staff",
+};
+
+const EMPTY_FORM = {
+  name: "",
+  username: "",
+  email: "",
+  age: "",
+  phoneNumber: "",
+  department: "",
+  jobRole: "",
+  address: "",
+  password: "",
+  confirmPassword: "",
+};
+
+const inputClass =
+  "min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 " +
+  "text-sm text-slate-900 outline-none placeholder:text-slate-400 " +
+  "focus:border-blue-600 focus:ring-2 focus:ring-blue-100 " +
+  "disabled:cursor-not-allowed disabled:bg-slate-100";
+
+const buttonClass =
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 " +
+  "text-sm font-semibold focus-visible:outline focus-visible:outline-2 " +
+  "focus-visible:outline-offset-2 focus-visible:outline-blue-600 " +
+  "motion-safe:transition motion-safe:active:scale-[0.98] " +
+  "disabled:cursor-not-allowed disabled:opacity-50";
+
+const primaryButton = `${buttonClass} bg-gradient-to-r from-[#122738] to-[#2563eb] text-white hover:from-[#183a4d] hover:to-[#1d4ed8]`;
+const secondaryButton = `${buttonClass} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`;
+
+const motionStyles = `
+  @keyframes ming-employee-step-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ming-register-step {
+      animation: ming-employee-step-in 220ms cubic-bezier(.22, 1, .36, 1) both;
+    }
+
+    .ming-register-credentials {
+      animation: ming-employee-step-in 180ms ease-out both;
+    }
+  }
+`;
+
+function makeCredentials(name) {
+  const base = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "") || "employee";
+
+  const random = crypto.getRandomValues(new Uint8Array(12));
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const password = Array.from(random, (byte) => alphabet[byte & 63]).join("");
+  const suffix = Array.from(random.slice(0, 4), (byte) =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+
+  return {
+    username: `${base}${suffix}`,
+    password,
+    confirmPassword: password,
+  };
+}
+
+function Field({ label, children }) {
+  return (
+    <label className="block min-w-0">
+      <span className="mb-1.5 block text-sm font-medium text-slate-700">
+        {label}
+      </span>
+      {children}
+    </label>
+  );
+}
 
 export default function RegisterPage({ setShowForm, setLoading, setUsers }) {
-  const empty = {
-    name: "",
-    username: "",
-    age: "",
-    phoneNumber: "",
-    department: "",
-    jobRole: "",
-    address: "",
-    password: "",
-    confirmPassword: ""
-  };
-
-  const [form, setForm] = useState(empty);
-  const [showPopup, setShowPopup] = useState(false);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [review, setReview] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const submitLock = useRef(false);
 
-  const handleRegenerate = (e) => {
-    if (e) e.preventDefault();
-    if (!form.name.trim()) {
-      toast.error("Please enter a full name first", { id: "name-missing" });
+  const roles = DEPARTMENT_ROLES[form.department] ?? [];
+  const initials = form.name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => word.charAt(0))
+    .join("")
+    .toUpperCase();
+
+  function handleChange(event) {
+    const { name, value } = event.target;
+    setError("");
+
+    if (name === "name") {
+      const credentials = value.trim()
+        ? makeCredentials(value)
+        : { username: "", password: "", confirmPassword: "" };
+
+      setCopied(false);
+      setForm((previous) => ({ ...previous, name: value, ...credentials }));
       return;
     }
-    const cleanName = form.name.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
-    const randomUsername = `${cleanName}${Math.random().toString(36).substr(2, 5)}`;
-    const randomPassword = Math.random().toString(36).substr(2, 10);
-    
-    setForm(prev => ({
-      ...prev,
-      username: randomUsername,
-      password: randomPassword,
-      confirmPassword: randomPassword
+
+    setForm((previous) => ({
+      ...previous,
+      [name]: value,
+      ...(name === "department" ? { jobRole: "" } : {}),
     }));
-    toast.success("Credentials regenerated!", { id: "regen-success" });
-  };
+  }
 
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    
-    setForm(prev => {
-      const updated = { ...prev, [name]: value };
-      
-      // Auto-generate credentials on first name entry if username field is empty or matching auto-gen pattern
-      if (name === "name") {
-        if (value.trim()) {
-          const cleanName = value.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
-          // Only generate if we don't already have a customized username
-          const randomUsername = `${cleanName}${Math.random().toString(36).substr(2, 5)}`;
-          const randomPassword = Math.random().toString(36).substr(2, 10);
-          updated.username = randomUsername;
-          updated.password = randomPassword;
-          updated.confirmPassword = randomPassword;
-        } else {
-          updated.username = "";
-          updated.password = "";
-          updated.confirmPassword = "";
-        }
-      }
-      return updated;
-    });
-  };
+  function regenerateCredentials() {
+    if (!form.name.trim()) return;
 
-  const handleCopyCredentials = (e) => {
-    e.preventDefault();
+    const credentials = makeCredentials(form.name);
+    setForm((previous) => ({ ...previous, ...credentials }));
+    setCopied(false);
+  }
+
+  async function copyCredentials() {
     if (!form.username || !form.password) return;
+
     const text = `Username: ${form.username}\nPassword: ${form.password}`;
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    toast.success("Credentials copied!", { id: "copy-success" });
-    setTimeout(() => setCopied(false), 2000);
-  };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!form.name.trim()) {
-      toast.error("Full Name is required");
-      return;
-    }
-    if (!form.department) {
-      toast.error("Department is required");
-      return;
-    }
-    if (!form.jobRole) {
-      toast.error("Job Role is required");
-      return;
-    }
-    if (form.phoneNumber && !/^\d{10}$/.test(form.phoneNumber)) {
-      toast.error("Phone number must be exactly 10 digits");
-      return;
-    }
-    if (form.age && (form.age < 16 || form.age > 100)) {
-      toast.error("Age must be between 16 and 100");
-      return;
-    }
-
-    if (form.password === form.confirmPassword) {
-      setShowPopup(true);
-    } else {
-      toast.error("Passwords do not match");
-    }
-  };
-
-  const confirmCreateUser = async () => {
     try {
-      await createUser(form);
-      setShowPopup(false);
-      setShowForm(false);
-      toast.success(`${form.name} registered successfully!`, {
-        position: "top-right",
-        duration: 3000,
-      });
-    } catch (err) {
-      const errorMessage = err?.response?.data?.message || err?.message || "Cannot create user";
-      toast.error(errorMessage);
-    } finally {
-      fetchUserData(setLoading, setUsers, toast);
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      toast.error("Clipboard unavailable. Show the password and copy both fields manually.");
     }
-  };
+  }
 
-  const getInitials = (name) => {
-    if (!name) return "?";
-    return name.split(" ").map(n => n[0]).slice(0, 2).join("").toUpperCase();
-  };
+  function openReview(event) {
+    event.preventDefault();
+
+    if (!form.name.trim()) {
+      setError("Enter the employee’s full name.");
+      return;
+    }
+
+    if (!roles.includes(form.jobRole)) {
+      setError("Choose a job role for this department.");
+      return;
+    }
+
+    setError("");
+    setShowPassword(false);
+    setReview(true);
+  }
+
+  async function confirmRegistration() {
+    if (submitLock.current) return;
+
+    submitLock.current = true;
+    setSaving(true);
+    setError("");
+
+    const employee = {
+      ...form,
+      name: form.name.trim(),
+      address: form.address.trim(),
+    };
+
+    try {
+      await createUser(employee);
+    } catch (err) {
+      setError(
+        err?.response?.data?.message || err?.message || "Could not register the employee."
+      );
+      return;
+    } finally {
+      submitLock.current = false;
+      setSaving(false);
+    }
+
+    setShowForm(false);
+    toast.success(`${employee.name} registered successfully.`);
+
+    try {
+      await fetchUserData(setLoading, setUsers, toast);
+    } catch {
+      toast.error("Employee registered. Refresh the directory to see the new record.");
+    }
+  }
+
+  const credentialsCard = form.username && (
+    <section
+      aria-label="Login credentials"
+      className="ming-register-credentials rounded-2xl border border-blue-100 bg-blue-50/60 p-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-[#122738]">
+          <KeyRound size={16} aria-hidden="true" />
+          Login credentials
+        </h3>
+
+        {!review && (
+          <button
+            type="button"
+            onClick={regenerateCredentials}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-xs
+              font-semibold text-blue-800 hover:bg-blue-100 focus-visible:outline-blue-600"
+          >
+            <RefreshCw size={14} aria-hidden="true" />
+            Regenerate
+          </button>
+        )}
+      </div>
+
+      <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div className="min-w-0">
+          <dt className="text-xs font-medium text-slate-600">Username</dt>
+          <dd className="mt-1 select-all break-all text-sm font-semibold text-slate-900">
+            {form.username}
+          </dd>
+        </div>
+
+        <div className="min-w-0">
+          <dt className="text-xs font-medium text-slate-600">Temporary password</dt>
+          <dd className="mt-1 select-all break-all font-mono text-sm text-slate-900">
+            {showPassword ? form.password : "•".repeat(form.password.length)}
+          </dd>
+        </div>
+      </dl>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button
+          type="button"
+          className={secondaryButton}
+          onClick={() => setShowPassword((previous) => !previous)}
+          disabled={saving}
+        >
+          {showPassword ? (
+            <EyeOff size={16} aria-hidden="true" />
+          ) : (
+            <Eye size={16} aria-hidden="true" />
+          )}
+          {showPassword ? "Hide password" : "Show password"}
+        </button>
+
+        <button
+          type="button"
+          className={secondaryButton}
+          onClick={copyCredentials}
+          disabled={saving}
+        >
+          {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+          Copy credentials
+        </button>
+
+        <span className="sr-only" role="status">
+          {copied ? "Credentials copied" : ""}
+        </span>
+      </div>
+    </section>
+  );
+
+  const errorMessage = error && (
+    <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+      {error}
+    </p>
+  );
 
   return (
-    <>
-      <Toaster />
-      <div className="relative">
-          {!showPopup ? (
-            <div
-              key="register-form"
-              className="bg-white rounded-2xl border border-slate-200/80 shadow-2xl p-6 w-full max-w-lg overflow-hidden animate-scaleIn"
-            >
-              {/* Header */}
-              <div className="flex items-center justify-between pb-4 mb-5 border-b border-slate-100">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center shadow-lg shadow-blue-500/20">
-                    <UserPlus className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-slate-800 text-base">Add New Employee</h3>
-                    <p className="text-xs text-slate-400 font-medium">Register profile and generate secure credentials</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowForm(false)}
-                  className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
+    <div className="w-full min-w-0 bg-white text-slate-900">
+      <style>{motionStyles}</style>
 
-              {/* Form */}
-              <form onSubmit={handleSubmit} className="space-y-4">
-                {/* Full name & Age */}
-                <div className="grid grid-cols-3 gap-4">
-                  <div className="col-span-2">
-                    <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1.5">
-                      Full Name *
-                    </label>
-                    <div className="relative">
-                      <User className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4" />
-                      <input
-                        name="name"
-                        type="text"
-                        value={form.name}
-                        onChange={handleChange}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-slate-800 text-sm outline-none focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100 transition-all placeholder:text-slate-350"
-                        placeholder="Enter full name"
-                        required
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1.5">
-                      Age
-                    </label>
-                    <div className="relative">
-                      <Hash className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-3.5 h-3.5" />
-                      <input
-                        name="age"
-                        type="number"
-                        value={form.age}
-                        onChange={handleChange}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-2 text-slate-800 text-sm outline-none focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100 transition-all placeholder:text-slate-350"
-                        placeholder="Age"
-                      />
-                    </div>
-                  </div>
-                </div>
+      <header className="border-b border-slate-200 bg-slate-50 px-4 py-4 sm:px-6">
+        <div className="flex items-center gap-3">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#122738] text-white">
+            {review ? (
+              <Check size={19} aria-hidden="true" />
+            ) : (
+              <UserPlus size={19} aria-hidden="true" />
+            )}
+          </span>
 
-                {/* Phone & Department */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1.5">
-                      Phone Number
-                    </label>
-                    <div className="relative">
-                      <Phone className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-3.5 h-3.5" />
-                      <input
-                        name="phoneNumber"
-                        type="tel"
-                        value={form.phoneNumber}
-                        onChange={handleChange}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-slate-800 text-sm outline-none focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100 transition-all placeholder:text-slate-350"
-                        placeholder="10-digit number"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1.5">
-                      Department *
-                    </label>
-                    <div className="relative">
-                      <Building className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-3.5 h-3.5 pointer-events-none" />
-                      <select
-                        name="department"
-                        value={form.department}
-                        onChange={handleChange}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-slate-800 text-sm outline-none focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100 transition-all appearance-none cursor-pointer"
-                        required
-                      >
-                        <option value="">Select Department</option>
-                        {["Admin", "Store-keeper", "Factory"].map(o => (
-                          <option key={o} value={o}>{o}</option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                </div>
+          <div>
+            <h3 className="font-semibold text-[#122738]">
+              {review ? "Review employee profile" : "Employee details"}
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-600">
+              {review
+                ? "Check the details and copy the credentials before registering."
+                : "Enter the employee’s details and select their job role."}
+            </p>
+          </div>
+        </div>
+      </header>
 
-                {/* Job Role & Address */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1.5">
-                      Job Role *
-                    </label>
-                    <div className="relative">
-                      <Briefcase className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-3.5 h-3.5 pointer-events-none" />
-                      <select
-                        name="jobRole"
-                        value={form.jobRole}
-                        onChange={handleChange}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-slate-800 text-sm outline-none focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100 transition-all appearance-none cursor-pointer"
-                        required
-                      >
-                        <option value="">Select Job Role</option>
-                        {[
-                          form.department === "Admin" ? "Admin" : null,
-                          form.department === "Store-keeper" ? "Component-parts-SK" : null,
-                          form.department === "Store-keeper" ? "Finishing-goods-SK" : null,
-                          form.department === "Factory" ? "Factory-Staff" : null
-                        ].filter(Boolean).map(o => (
-                          <option key={o} value={o}>{o}</option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1.5">
-                      Address
-                    </label>
-                    <div className="relative">
-                      <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-3.5 h-3.5" />
-                      <input
-                        name="address"
-                        type="text"
-                        value={form.address}
-                        onChange={handleChange}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-slate-800 text-sm outline-none focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100 transition-all placeholder:text-slate-350"
-                        placeholder="Enter Address"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Auto Generated Credentials card */}
-                {form.name && (
-                  <div
-                    className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 mt-2 space-y-2.5 relative overflow-hidden animate-slideUp"
-                  >
-                    <div className="absolute -right-6 -bottom-6 text-slate-100/60 pointer-events-none">
-                      <Key size={80} />
-                    </div>
-
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                        <Lock className="w-3 h-3 text-indigo-500" />
-                        Generated Login Credentials
-                      </span>
-                      <div className="flex gap-1.5 z-10">
-                        <button
-                          type="button"
-                          onClick={handleRegenerate}
-                          className="p-1 rounded-md text-slate-400 hover:text-blue-600 hover:bg-slate-200/60 transition-colors"
-                          title="Regenerate credentials"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleCopyCredentials}
-                          className="p-1 rounded-md text-slate-400 hover:text-blue-600 hover:bg-slate-200/60 transition-colors"
-                          title="Copy credentials"
-                        >
-                          {copied ? <Check className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5" />}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <div className="text-[10px] text-slate-400 font-medium">Username</div>
-                        <div className="text-xs font-semibold text-slate-700 bg-white border border-slate-150 px-2.5 py-1.5 rounded-lg select-all truncate mt-1">
-                          {form.username}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] text-slate-400 font-medium">Temporary Password</div>
-                        <div className="text-xs font-semibold text-slate-700 bg-white border border-slate-150 px-2.5 py-1.5 rounded-lg select-all truncate mt-1 font-mono">
-                          {form.password}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Footer Buttons */}
-                <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => setShowForm(false)}
-                    className="px-4 py-2 rounded-xl text-slate-500 hover:bg-slate-100 text-xs font-bold transition-colors cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-700 text-white hover:opacity-95 hover:scale-[1.01] active:scale-[0.99] text-xs font-bold shadow-lg shadow-blue-500/10 transition-all flex items-center gap-1.5 cursor-pointer"
-                  >
-                    Review Profile
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </form>
-            </div>
-          ) : (
-            /* Review & ID Badge Step */
-            <div
-              key="confirm-badge"
-              className="bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 w-full max-w-md overflow-hidden text-center animate-scaleIn"
-            >
-              {/* Header */}
-              <div className="mb-4">
-                <div className="w-12 h-12 bg-green-50 text-green-600 rounded-full flex items-center justify-center mx-auto mb-2.5">
-                  <ShieldCheck className="w-6 h-6" />
-                </div>
-                <h3 className="font-bold text-slate-800 text-base">Verify Employee Profile</h3>
-                <p className="text-xs text-slate-400 font-medium mt-0.5">Please review the details before confirming registration</p>
-              </div>
-
-              {/* ID Badge Preview */}
-              <div className="my-5 border border-slate-200/80 rounded-2xl bg-gradient-to-br from-[#0d2145] to-[#254275] p-5 text-white text-left relative overflow-hidden shadow-lg shadow-blue-900/10">
-                <div className="absolute right-0 top-0 w-24 h-24 bg-white/5 rounded-full blur-2xl pointer-events-none" />
-                
-                {/* Badge Header */}
-                <div className="flex items-center justify-between pb-3.5 border-b border-white/10 mb-4">
-                  <span className="text-[10px] font-bold tracking-widest text-slate-300 uppercase">Employee ID Card</span>
-                  <span className="text-[9px] font-semibold text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">Valid</span>
-                </div>
-
-                {/* Badge Body */}
-                <div className="flex gap-4">
-                  {/* Photo Avatar */}
-                  <div className="w-16 h-16 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center text-xl font-bold tracking-wide shrink-0">
-                    {getInitials(form.name)}
-                  </div>
-
-                  <div className="space-y-2 flex-1 min-w-0">
-                    <div>
-                      <h4 className="font-bold text-sm tracking-wide leading-tight truncate">{form.name}</h4>
-                      <p className="text-[10px] text-white/55 font-medium mt-0.5">@{form.username}</p>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 text-[10px]">
-                      <div>
-                        <span className="text-white/40 block font-medium">Department</span>
-                        <span className="font-semibold text-white/95 truncate block">{form.department}</span>
-                      </div>
-                      <div>
-                        <span className="text-white/40 block font-medium">Job Role</span>
-                        <span className="font-semibold text-white/95 truncate block">{form.jobRole}</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Badge Metadata Details */}
-                <div className="mt-4 pt-3.5 border-t border-white/10 grid grid-cols-2 gap-3 text-[10px] font-medium text-white/70">
-                  <div className="flex items-center gap-1.5">
-                    <Phone className="w-3.5 h-3.5 text-white/30" />
-                    <span>{form.phoneNumber || "No Phone"}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-white/30 truncate" />
-                    <span className="truncate">{form.address || "No Address"}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Warning/Info Box */}
-              <div className="bg-slate-50 border border-slate-200 p-3 rounded-xl text-left text-[11px] text-slate-500 leading-relaxed mb-5">
-                <span className="font-bold text-slate-700 block mb-0.5">Important Security Notice:</span>
-                Make sure to copy the temporary password before confirming. This password will be stored securely and will not be displayed again.
-              </div>
-
-              {/* Actions */}
-              <div className="flex flex-col gap-2">
-                <button
-                  type="button"
-                  onClick={confirmCreateUser}
-                  className="w-full h-10 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 text-white font-bold text-xs shadow-md shadow-emerald-600/10 hover:opacity-95 hover:scale-[1.01] active:scale-[0.99] transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  Confirm and Register
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowPopup(false)}
-                  className="w-full h-10 rounded-xl hover:bg-slate-100 text-slate-500 font-bold text-xs transition-colors cursor-pointer"
-                >
-                  Go Back & Edit
-                </button>
+      {review ? (
+        <div key="review" className="ming-register-step space-y-4 p-4 sm:p-6">
+          <section aria-label="Employee profile" className="rounded-2xl bg-[#122738] p-4 text-white">
+            <div className="flex items-center gap-3">
+              <span
+                aria-hidden="true"
+                className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/15 font-semibold"
+              >
+                {initials}
+              </span>
+              <div className="min-w-0">
+                <h4 className="break-words font-semibold">{form.name.trim()}</h4>
+                <p className="text-sm text-slate-200">
+                  {DISPLAY_LABELS[form.jobRole] ?? form.jobRole}
+                </p>
               </div>
             </div>
-          )}
-      </div>
-    </>
+
+            <dl className="mt-4 grid gap-3 border-t border-white/15 pt-4 sm:grid-cols-2">
+              {[
+                ["Department", DISPLAY_LABELS[form.department] ?? form.department],
+                ["Email address", form.email],
+                ["Age", form.age],
+                ["Phone number", form.phoneNumber],
+                ["Address", form.address.trim()],
+              ].filter(([, value]) => value).map(([label, value]) => (
+                <div key={label} className="min-w-0">
+                  <dt className="text-xs text-slate-300">{label}</dt>
+                  <dd className="mt-0.5 break-words text-sm font-medium">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+
+          {credentialsCard}
+          {errorMessage}
+
+          <div className="grid gap-2 border-t border-slate-200 pt-4 sm:flex sm:justify-end">
+            <button
+              type="button"
+              className={secondaryButton}
+              disabled={saving}
+              onClick={() => {
+                setError("");
+                setShowPassword(false);
+                setReview(false);
+              }}
+            >
+              <ArrowLeft size={16} aria-hidden="true" />
+              Back to edit
+            </button>
+
+            <button
+              type="button"
+              className={primaryButton}
+              disabled={saving}
+              onClick={confirmRegistration}
+            >
+              {saving ? (
+                <LoaderCircle size={16} className="motion-safe:animate-spin" aria-hidden="true" />
+              ) : (
+                <Check size={16} aria-hidden="true" />
+              )}
+              {saving ? "Registering…" : "Register employee"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form
+          key="details"
+          onSubmit={openReview}
+          className="ming-register-step space-y-4 p-4 sm:p-6"
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <Field label="Full name">
+                <input
+                  required
+                  name="name"
+                  value={form.name}
+                  onChange={handleChange}
+                  placeholder="Enter full name"
+                  className={inputClass}
+                />
+              </Field>
+            </div>
+
+            <div className="sm:col-span-2">
+              <Field label="Email address">
+                <input
+                  required
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  value={form.email}
+                  onChange={handleChange}
+                  placeholder="name@example.com"
+                  className={inputClass}
+                />
+              </Field>
+            </div>
+
+            <Field label="Phone number (optional)">
+              <input
+                name="phoneNumber"
+                type="tel"
+                inputMode="numeric"
+                pattern="[0-9]{10}"
+                title="Enter exactly 10 digits"
+                placeholder="0771234567"
+                value={form.phoneNumber}
+                onChange={handleChange}
+                className={inputClass}
+              />
+            </Field>
+
+            <Field label="Age (optional)">
+              <input
+                name="age"
+                type="number"
+                min="16"
+                max="100"
+                step="1"
+                value={form.age}
+                onChange={handleChange}
+                className={inputClass}
+              />
+            </Field>
+
+            <Field label="Department">
+              <select
+                required
+                name="department"
+                value={form.department}
+                onChange={handleChange}
+                className={inputClass}
+              >
+                <option value="">Select department</option>
+                {Object.keys(DEPARTMENT_ROLES).map((department) => (
+                  <option key={department} value={department}>
+                    {DISPLAY_LABELS[department] ?? department}
+                  </option>
+                ))}
+              </select>
+            </Field>
+
+            <Field label="Job role">
+              <select
+                required
+                disabled={!form.department}
+                name="jobRole"
+                value={form.jobRole}
+                onChange={handleChange}
+                className={inputClass}
+              >
+                <option value="">
+                  {form.department ? "Select job role" : "Choose a department first"}
+                </option>
+                {roles.map((role) => (
+                  <option key={role} value={role}>
+                    {DISPLAY_LABELS[role] ?? role}
+                  </option>
+                ))}
+              </select>
+            </Field>
+
+            <div className="sm:col-span-2">
+              <Field label="Address (optional)">
+                <textarea
+                  name="address"
+                  rows={2}
+                  value={form.address}
+                  onChange={handleChange}
+                  placeholder="Enter address"
+                  className={inputClass}
+                />
+              </Field>
+            </div>
+          </div>
+
+          {credentialsCard}
+          {errorMessage}
+
+          <div className="grid gap-2 border-t border-slate-200 pt-4 sm:flex sm:justify-end">
+            <button
+              type="button"
+              className={secondaryButton}
+              onClick={() => setShowForm(false)}
+            >
+              Cancel
+            </button>
+
+            <button type="submit" className={primaryButton}>
+              Review profile
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
   );
 }

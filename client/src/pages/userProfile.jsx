@@ -8,11 +8,11 @@ export default function UserProfile(){
     const [sidebarOpen, setSidebarOpen] = useState(false);
     return<>
     <Toaster/>
-    <div  className=" flex h-screen bg-[#e0edfa] font-sans relative">
+    <div className="relative flex h-dvh min-h-0 overflow-hidden bg-[#f4f8fc] font-sans">
         <NavBar sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} />
-        <div className="flex-1 flex flex-col min-w-0">
+        <div className="flex min-w-0 flex-1 flex-col">
             <TopBar setSidebarOpen={setSidebarOpen}/>
-            <div className="h-full overflow-y-scroll" onClick={() =>setSidebarOpen(false)}>
+            <div className="min-h-0 flex-1 overflow-y-auto" onClick={() =>setSidebarOpen(false)}>
                 <Profile/>
             </div>
         </div>

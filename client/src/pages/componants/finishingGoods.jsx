@@ -1,1322 +1,1109 @@
-// components/Inventory/ProductInventory.jsx
-import { useEffect, useState, useCallback, useMemo } from 'react';
-import { updateProductStock, bulkUpdateProducts, productPriceUpdate } from '../../api/lightAPI';
-import { getLightType } from '../../api/lightTypeAPI';
-import { Link } from 'react-router-dom';
-import { 
-  Check,
-  History,
-  Package, 
-  AlertTriangle, 
-  XCircle,
-  XIcon, 
-  DollarSign,
-  Search,
-  Plus,
-  Edit2,
-  Trash2,
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
   ChevronLeft,
   ChevronRight,
-  TrendingUp,
-  TrendingDown,
   Eye,
+  History,
   LoaderCircle,
-  X,
-  Minus,
-  Plus as PlusIcon,
-  Save,
+  Package,
+  Pencil,
+  Plus,
   RefreshCw,
-  Hash, RotateCcw, CheckSquare, 
-  ArrowRight, AlertCircle
-} from 'lucide-react';
-import toast, { Toaster } from 'react-hot-toast';
-import { getLightWatts } from '../../api/lightAPI';
-import { createFinishingGoodsHistory } from '../../api/finishingGoodsHistory';
-import React from 'react';
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
+import toast, { Toaster } from "react-hot-toast";
 
-// Memoized Bulk Product Row Component for performance
-const BulkProductRow = React.memo(({ product, bulkOperation, update, removeProductFromBulk, updateBulkItem }) => {
-  const newStock = update.type === 'restock' 
-    ? product.quantity + Number(update.quantity)
-    : product.quantity - Number(update.quantity);
-  const isValid = newStock >= 0;
-  const stockChanged = update.quantity > 0;
-  
-  return (
-    <tr 
-      className={`${product.watts === 'All watts' && 'hidden'} 
-        hover:bg-purple-50/30 transition-colors
-        ${!isValid ? 'bg-red-50/50' : ''}
-      `}
-    >
-      <td className="px-4 py-3">
-        <div className="flex items-center gap-3">
-          <div className={`w-10 h-10 rounded-lg flex items-center justify-center font-bold text-white text-xs shadow-sm ${
-            bulkOperation === 'restock' 
-              ? 'bg-gradient-to-br from-green-400 to-emerald-600'
-              : 'bg-gradient-to-br from-red-400 to-rose-600'
-          }`}>
-            {product.watts?.substring(0, 3).toUpperCase()}
-          </div>
-          <div>
-            <div className="font-semibold text-gray-900 text-sm">{product.watts}</div>
-            <div className="text-xs text-gray-400">{product.typeName}</div>
-          </div>
-        </div>
-      </td>
-      
-      <td className="px-4 py-3">
-        <div className="flex items-baseline gap-1">
-          <span className={`font-bold text-xl ${
-            product.quantity === 0 ? 'text-red-600' : 
-            product.quantity < 10 ? 'text-orange-600' : 'text-green-600'
-          }`}>
-            {product.quantity}
-          </span>
-          <span className="text-xs text-gray-400">units</span>
-        </div>
-        {product.quantity === 0 && (
-          <span className="inline-block mt-1 px-1.5 py-0.5 text-[10px] bg-red-100 text-red-700 rounded font-semibold">
-            OUT OF STOCK
-          </span>
-        )}
-        {product.quantity > 0 && product.quantity < 10 && (
-          <span className="inline-block mt-1 px-1.5 py-0.5 text-[10px] bg-orange-100 text-orange-700 rounded font-semibold">
-            LOW STOCK
-          </span>
-        )}
-      </td>
-      
-      <td className="px-4 py-3">
-        <div className="inline-flex items-center bg-gray-50 border border-gray-200 rounded-lg overflow-hidden">
-          <button
-            onClick={() => updateBulkItem(product._id, Math.max(0, Number(update.quantity) - 1), product.watts, product.typeName)}
-            className="px-2 py-2 hover:bg-gray-200 text-gray-600 transition-colors"
-            disabled={update.quantity <= 0}
-          >
-            <Minus className="w-3.5 h-3.5" />
-          </button>
-          <input
-            type="number"
-            min="0"
-            value={update.quantity}
-            onChange={(e) => updateBulkItem(product._id, e.target.value, product.watts, product.typeName)}
-            className="w-16 px-2 py-2 text-center text-sm font-semibold bg-white border-x border-gray-200 outline-none focus:bg-purple-50"
-          />
-          <button
-            onClick={() => updateBulkItem(product._id, Number(update.quantity) + 1, product.watts, product.typeName)}
-            className="px-2 py-2 hover:bg-gray-200 text-gray-600 transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </td>
-      
-      <td className="px-4 py-3">
-        {stockChanged ? (
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-gray-400">{product.quantity}</span>
-              <ArrowRight className="w-3 h-3 text-gray-400" />
-              <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-sm font-bold ${
-                !isValid ? 'bg-red-100 text-red-700' :
-                newStock === 0 ? 'bg-red-100 text-red-700' :
-                newStock < 10 ? 'bg-orange-100 text-orange-700' : 'bg-green-100 text-green-700'
-              }`}>
-                {!isValid ? (
-                  <>
-                    <AlertTriangle className="w-3 h-3" />
-                    Invalid
-                  </>
-                ) : (
-                  newStock
-                )}
-              </span>
-            </div>
-            {!isValid && (
-              <p className="text-xs text-red-500 mt-1 flex items-center gap-1">
-                <AlertCircle className="w-3 h-3" />
-                Cannot go below 0
-              </p>
-            )}
-          </div>
-        ) : (
-          <span className="text-gray-300 text-sm">— no change —</span>
-        )}
-      </td>
-      
-      <td className="px-4 py-3 text-center">
-        <button
-          onClick={() => removeProductFromBulk(product._id)}
-          className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all"
-          title="Remove from list"
-        >
-          <Trash2 className="w-4 h-4" />
-        </button>
-      </td>
-    </tr>
-  );
-}, (prev, next) => {
-  return prev.product._id === next.product._id &&
-         prev.update.quantity === next.update.quantity &&
-         prev.update.type === next.update.type &&
-         prev.bulkOperation === next.bulkOperation;
+import {
+  getLightWatts,
+  updateProductStock,
+  bulkUpdateProducts,
+  productPriceUpdate,
+} from "../../api/lightAPI";
+import { getLightType } from "../../api/lightTypeAPI";
+import { createFinishingGoodsHistory } from "../../api/finishingGoodsHistory";
+
+const PAGE_SIZE = 12;
+const DEFAULT_MIN_STOCK = 10;
+const DISTRIBUTORS = ["Trincomale", "Ampara", "Badulla", "Colombo"];
+
+const currency = new Intl.NumberFormat("en-LK", {
+  style: "currency",
+  currency: "LKR",
+  currencyDisplay: "code",
+  maximumFractionDigits: 2,
 });
 
-BulkProductRow.displayName = 'BulkProductRow';
+const fieldClass =
+  "min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 " +
+  "text-sm text-slate-900 outline-none placeholder:text-slate-400 " +
+  "focus:border-blue-600 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100";
 
-export default function ProductInventory({setShowDeliveryHistory, showDeliveryHistory}) {
-  const [products, setProducts] = useState([]);
-  const [lightTypes, setLightTypes] = useState([]);
-  const [selectedType, setSelectedType] = useState(null);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [selectedCategory, _setSelectedCategory] = useState("all");
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage] = useState(5);
-  const [selectedProduct, setSelectedProduct] = useState(null);
-  const [showStockModal, setShowStockModal] = useState(false);
-  const [showDetailsModal, setShowDetailsModal] = useState(false);
-  const [showBulkUpdateModal, setShowBulkUpdateModal] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [bulkLoading, setBulkLoading] = useState(false);
-  const [stockUpdate, setStockUpdate] = useState({ type: "restock", price : 0, quantity: 0, reason: "" });
-  const [bulkUpdates, setBulkUpdates] = useState({});
-  const [invoiceNumber, setInvoiceNumber] = useState('');
-  const [changeIntoUpdate, setChangeIntoUpdate] = useState(false);
-  const [price, setPrice] = useState(0);
-  const [selectedProductId, setSelectedProductId] = useState(null);
-  const [selectedDistributor, setSelectedDistributor] = useState('');
+const buttonClass =
+  "ming-button inline-flex min-h-11 items-center justify-center gap-2 rounded-xl " +
+  "px-4 text-sm font-semibold focus-visible:outline-blue-600 " +
+  "disabled:cursor-not-allowed disabled:opacity-50";
 
-  // Bulk Update Modal State
-  const [bulkSelectedProducts, setBulkSelectedProducts] = useState([]);
-  const [availableProducts, setAvailableProducts] = useState([]);
-  
-  // NEW: Single operation for all products
-  const [bulkOperation, setBulkOperation] = useState('restock'); // 'restock' or 'sale'
+const primaryButton = `${buttonClass} bg-gradient-to-r from-[#122738] to-[#2563eb] text-white hover:from-[#183a4d] hover:to-[#1d4ed8]`;
+const secondaryButton = `${buttonClass} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`;
 
-  // Fetch Light Types
-  const fetchLightTypes = async () => {
-    try {
-      const response = await getLightType();
-      setLightTypes(response.data);
-    } catch (_err) {
-      toast.error("Failed to fetch light types");
+const iconButton =
+  "ming-button inline-grid h-11 w-11 shrink-0 place-items-center rounded-xl " +
+  "text-slate-600 hover:bg-blue-50 hover:text-blue-800 " +
+  "focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-40";
+
+// All animations are scoped to this inventory component.
+const inventoryStyles = `
+  @keyframes ming-inventory-rise {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes ming-inventory-fade {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+  }
+
+  @keyframes ming-inventory-dialog {
+    from { opacity: 0; transform: translateY(12px) scale(.99); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  @keyframes ming-inventory-backdrop {
+    from { background-color: rgb(2 6 23 / 0%); }
+    to   { background-color: rgb(2 6 23 / 60%); }
+  }
+
+  .ming-inventory dialog::backdrop {
+    background-color: rgb(2 6 23 / 60%);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ming-inventory .ming-stat {
+      animation: ming-inventory-rise 320ms cubic-bezier(.2,.75,.25,1) backwards;
+      animation-delay: var(--enter-delay, 0ms);
     }
-  };
 
-  // Fetch Products
-  const fetchLight = async () => {
-    try {
-      setLoading(true);
-      const response = await getLightWatts();
-      setProducts(response.data);
-      const initialBulk = {};
-      response.data.forEach(product => {
-        initialBulk[product._id] = { quantity: 0, type: 'restock', watts : product.watts, typeName: product.typeName };
-      });
-      setBulkUpdates(initialBulk);
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to fetch products");
-    } finally {
-      setLoading(false);
+    .ming-inventory .ming-product-row {
+      animation: ming-inventory-fade 200ms ease-out backwards;
+      animation-delay: var(--enter-delay, 0ms);
     }
-  };
 
-  useEffect(() => {
-    fetchLightTypes();
-    fetchLight();
-  },[]);
+    .ming-inventory dialog[open] {
+      animation: ming-inventory-dialog 220ms cubic-bezier(.2,.8,.25,1);
+    }
 
-  // Filter products
-  const filteredProducts = products.filter(product => {
-    const matchesType = !selectedType || product.typeName === selectedType.typeName;
-    const matchesSearch = searchTerm === "" || 
-      product.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      product.sku?.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesCategory = selectedCategory === "all" || product.category === selectedCategory;
-    return matchesType && matchesSearch && matchesCategory;
-  });
+    .ming-inventory dialog[open]::backdrop {
+      animation: ming-inventory-backdrop 180ms ease-out;
+    }
 
-  // Pagination
-  const totalPages = Math.ceil(filteredProducts.length / itemsPerPage);
-  const paginatedProducts = filteredProducts.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
+    .ming-inventory .ming-bulk-row {
+      animation: ming-inventory-rise 160ms ease-out;
+    }
+
+    .ming-inventory .ming-button {
+      transition: transform 130ms ease-out, background-color 150ms ease-out,
+                  color 150ms ease-out, border-color 150ms ease-out;
+    }
+
+    .ming-inventory .ming-button:enabled:active {
+      transform: scale(.97);
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .ming-inventory .ming-header-action:enabled:hover:not(:active) {
+      transform: translateY(-2px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ming-inventory .animate-spin { animation: none; }
+  }
+`;
+
+function productLabel(product) {
+  return product.watts || product.name || product.sku || "Product";
+}
+
+function stockStatus(product) {
+  const quantity = Number(product.quantity ?? 0);
+  const minimum = Number(product.minStock ?? DEFAULT_MIN_STOCK);
+
+  if (quantity === 0) {
+    return { label: "Out of stock", color: "bg-rose-50 text-rose-800" };
+  }
+
+  if (quantity <= minimum) {
+    return { label: "Low stock", color: "bg-amber-50 text-amber-800" };
+  }
+
+  return { label: "In stock", color: "bg-emerald-50 text-emerald-800" };
+}
+
+function formatDate(value) {
+  if (!value) return "—";
+
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("en-GB");
+}
+
+function getErrorMessage(error, fallback) {
+  return error?.response?.data?.message || error?.message || fallback;
+}
+
+function Field({ label, children }) {
+  return (
+    <label className="block min-w-0">
+      <span className="mb-1.5 block text-sm font-medium text-slate-700">
+        {label}
+      </span>
+      {children}
+    </label>
   );
+}
 
-  // Statistics
-  const stats = {
-    total: filteredProducts.length,
-    lowStock: filteredProducts.filter(p => p.quantity > 0 && p.quantity <= (p.minStock || 10)).length,
-    outOfStock: (filteredProducts.filter(p => p.quantity === 0).length) - (filteredProducts.filter(p => p.watts === "All watts").length),
-    totalValue: filteredProducts.reduce((sum, p) => sum + (p.quantity * p.price), 0)
-  };
+function Modal({ title, wide = false, busy = false, onClose, children }) {
+  const dialogRef = useRef(null);
 
-  // Initialize available products
   useEffect(() => {
-    if (showBulkUpdateModal) {
-      const selectedIds = bulkSelectedProducts.map(p => p._id);
-      const available = filteredProducts.filter(p => !selectedIds.includes(p._id));
-      setAvailableProducts(available);
-    }
+    const dialog = dialogRef.current;
+    const previousOverflow = document.body.style.overflow;
+
+    dialog.showModal();
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      dialog.close();
+      document.body.style.overflow = previousOverflow;
+    };
   }, []);
-
-  // Add product to bulk update list
-  const addProductToBulk = useCallback((productId) => {
-    setAvailableProducts(prev => {
-      const product = prev.find(p => p._id === productId);
-      if (product && !bulkSelectedProducts.find(p => p._id === productId)) {
-        setBulkSelectedProducts(sel => [...sel, product]);
-        setBulkUpdates(upd => ({
-          ...upd,
-          [productId]: { quantity: 0, type: bulkOperation, Watts: product.watts, typeName: product.typeName }
-        }));
-        return prev.filter(p => p._id !== productId);
-      }
-      return prev;
-    });
-  }, [bulkOperation, bulkSelectedProducts]);
-
-  // Remove product from bulk update list
-  const removeProductFromBulk = useCallback((productId) => {
-    setBulkSelectedProducts(prev => {
-      const product = prev.find(p => p._id === productId);
-      if (product) {
-        setAvailableProducts(avail => [...avail, product]);
-        setBulkUpdates(upd => {
-          const newUpdates = { ...upd };
-          delete newUpdates[productId];
-          return newUpdates;
-        });
-        return prev.filter(p => p._id !== productId);
-      }
-      return prev;
-    });
-  }, []);
-
-  // Select all products
-  const selectAllProducts = useCallback(() => {
-    const allProducts = [...filteredProducts];
-    setBulkSelectedProducts(allProducts);
-    setAvailableProducts([]);
-    
-    const allUpdates = {};
-    allProducts.forEach(product => {
-      allUpdates[product._id] = { quantity: 0, type: bulkOperation, Watts: product.watts, typeName: product.typeName };
-    });
-    setBulkUpdates(allUpdates);
-  }, [filteredProducts, bulkOperation]);
-
-  // Clear all products
-  const clearAllProducts = useCallback(() => {
-    setBulkSelectedProducts([]);
-    setAvailableProducts(filteredProducts);
-    setBulkUpdates({});
-  }, [filteredProducts]);
-
-  // Update bulk item quantity only (type is now global)
-  const updateBulkItem = useCallback((productId, quantity, watts, typeName) => {
-    setBulkUpdates(prev => ({
-      ...prev,
-      [productId]: {
-        ...prev[productId],
-        Watts: watts,
-        quantity: parseInt(quantity) || 0,
-        type: bulkOperation,
-        typeName: typeName
-      }
-    }));
-  }, [bulkOperation]);
-
-  // Apply bulk operation to all selected products
-  const applyOperationToAll = useCallback((operation) => {
-    setBulkOperation(operation);
-    setBulkUpdates(prev => {
-      const updated = { ...prev };
-      Object.keys(updated).forEach(productId => {
-        updated[productId] = { ...updated[productId], type: operation };
-      });
-      return updated;
-    });
-  }, []);
-
-  const handleChangePrice = async (newPrice) => {
-    try {
-        const response = await productPriceUpdate({ price: newPrice, productId: selectedProductId });
-        console.log('Price update response:', response);
-        
-        // Handle success
-        if (response?.data?.success) {
-            toast.success('Prices updated successfully!');
-        }
-        await fetchLight();
-
-    } catch (error) {
-        console.error('Price update failed:', error);
-        toast.error(error.response?.data?.message || 'Failed to update prices');
-    }
-};
-
-  const getStockStatus = (product) => {
-    const minStock = product.minStock || 50;
-    if (product.quantity === 0) {
-      return { label: "Out of Stock", color: "bg-red-100 text-red-700", icon: XCircle };
-    }
-    if (product.quantity <= minStock) {
-      return { label: "Low Stock", color: "bg-orange-100 text-orange-700", icon: AlertTriangle };
-    }
-    return { label: "In Stock", color: "bg-green-100 text-green-700", icon: Package };
-  };
-
-  // Single product stock update
-  const updateStock = async () => {
-    if (stockUpdate.quantity <= 0) {
-      toast.error("Please enter a valid quantity");
-      return;
-    }
-
-    try {
-      const response = await updateProductStock(selectedProduct._id, {
-        quantity: stockUpdate.quantity,
-        price: stockUpdate.price,
-        type: stockUpdate.type,
-        reason: stockUpdate.reason
-      });
-      
-      await fetchLight();
-      setShowStockModal(false);
-      setStockUpdate({ type: "restock", quantity: 0, reason: "" });
-      toast.success(response.data.message || "Stock updated successfully!");
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to update stock");
-    }
-  };
-
-  // Bulk update products
-  const handleBulkUpdate = async () => {
-    // Map all selected products with their complete data + update info
-    const updatesToSend = bulkSelectedProducts
-      .filter(product => {
-        const update = bulkUpdates[product._id];
-        return update && update.quantity > 0;
-      })
-      .map(product => ({
-        // Include ALL product data
-        ...product,
-        // Add/override with update-specific fields
-        invoiceNumber: invoiceNumber,
-        quantity: bulkUpdates[product._id].quantity,
-        type: bulkUpdates[product._id].type,
-        watts: bulkUpdates[product._id].Watts,
-        productId: product._id,
-        typeName: bulkUpdates[product._id].typeName
-      }));
-
-    if (updatesToSend.length === 0) {
-      toast.error("No updates to apply");
-      return;
-    }
-
-
-    setBulkLoading(true);
-    try {
-      const response2 = await createFinishingGoodsHistory(updatesToSend, selectedDistributor);
-      console.log(response2.data);
-      const response = await bulkUpdateProducts(updatesToSend);
-      console.log(response.data);
-      await fetchLight();
-      setShowBulkUpdateModal(false);
-      setBulkSelectedProducts([]);
-      setAvailableProducts([]);
-      setBulkOperation('restock');
-      toast.success(response.data.message || `${updatesToSend.length} products updated successfully!`);
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to update products");
-    } finally {
-      setBulkLoading(false);
-    }
-  };
-
-  // if (loading) {
-  //   return (
-  //     <div className="flex flex-col items-center justify-center h-96">
-  //       <LoaderCircle className="w-12 h-12 text-blue-400 animate-spin mb-4" />
-  //       <p className="text-gray-500">Loading products...</p>
-  //     </div>
-  //   );
-  // }
 
   return (
-    <div className={` ${showDeliveryHistory == 'hidden' ? 'block' : 'hidden'} min-h-screen bg-gray-50`}>
-      <Toaster />
-      <div className="mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        
+    <dialog
+      ref={dialogRef}
+      aria-label={title}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) onClose();
+      }}
+      onClick={(event) => {
+        if (!busy && event.target === event.currentTarget) onClose();
+      }}
+      className={`fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%_-_1.5rem)]
+        overflow-y-auto overscroll-contain rounded-2xl border-0 bg-white p-0
+        text-slate-900 shadow-2xl ${wide ? "max-w-4xl" : "max-w-lg"}`}
+    >
+      <div>
+        <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
+          <h2 className="text-lg font-semibold text-[#122738]">{title}</h2>
+          <button
+            type="button"
+            aria-label="Close dialog"
+            className={iconButton}
+            disabled={busy}
+            onClick={onClose}
+          >
+            <X size={19} aria-hidden="true" />
+          </button>
+        </header>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+
+export default function ProductInventory({
+  setShowDeliveryHistory,
+  showDeliveryHistory = "hidden",
+}) {
+  const [products, setProducts] = useState([]);
+  const [lightTypes, setLightTypes] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState("");
+  const [page, setPage] = useState(1);
+
+  const [modal, setModal] = useState(null);
+  const [selected, setSelected] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState("");
+  const savingRef = useRef(false);
+
+  const [price, setPrice] = useState("");
+  const [operation, setOperation] = useState("restock");
+  const [quantity, setQuantity] = useState("");
+  const [reason, setReason] = useState("");
+
+  const [bulkQuantities, setBulkQuantities] = useState({});
+  const [invoice, setInvoice] = useState("");
+  const [distributor, setDistributor] = useState("");
+
+  // Load products on entry and refresh after a successful update.
+  useEffect(() => {
+    let active = true;
+
+    async function loadProducts() {
+      setLoading(true);
+      setLoadError("");
+
+      try {
+        const response = await getLightWatts();
+        if (active) setProducts(response.data);
+      } catch (error) {
+        if (active) {
+          setLoadError(getErrorMessage(error, "Could not load inventory."));
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadProducts();
+
+    return () => {
+      active = false;
+    };
+  }, [reloadKey]);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadTypes() {
+      try {
+        const response = await getLightType();
+        if (active) setLightTypes(response.data);
+      } catch {
+        if (active) toast.error("Could not load the product type list.");
+      }
+    }
+
+    loadTypes();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const inventory = useMemo(
+    () => products.filter((product) => product.watts !== "All watts"),
+    [products]
+  );
+
+  const filtered = useMemo(() => {
+    const query = search.trim().toLowerCase();
+
+    return inventory.filter((product) => {
+      if (typeFilter && product.typeName !== typeFilter) return false;
+      if (!query) return true;
+
+      return [product.watts, product.name, product.sku, product.typeName].some(
+        (value) => String(value ?? "").toLowerCase().includes(query)
+      );
+    });
+  }, [inventory, search, typeFilter]);
+
+  const stats = useMemo(() => {
+    let low = 0;
+    let empty = 0;
+    let value = 0;
+
+    for (const product of filtered) {
+      const stock = Number(product.quantity ?? 0);
+      const minimum = Number(product.minStock ?? DEFAULT_MIN_STOCK);
+
+      if (stock === 0) empty += 1;
+      else if (stock > 0 && stock <= minimum) low += 1;
+
+      value += stock * Number(product.price ?? 0);
+    }
+
+    return { low, empty, value };
+  }, [filtered]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const start = (currentPage - 1) * PAGE_SIZE;
+  const pageProducts = filtered.slice(start, start + PAGE_SIZE);
+
+  const bulkProducts = useMemo(
+    () =>
+      modal === "bulk"
+        ? filtered.filter((product) => product._id in bulkQuantities)
+        : [],
+    [filtered, bulkQuantities, modal]
+  );
+
+  function invalidQuantity(product) {
+    const units = Number(bulkQuantities[product._id]);
+
+    return (
+      !Number.isSafeInteger(units) ||
+      units < 0 ||
+      (operation === "sale" && units > Number(product.quantity))
+    );
+  }
+
+  const changedProducts = bulkProducts.filter(
+    (product) => Number(bulkQuantities[product._id]) > 0
+  );
+
+  const totalUnits = changedProducts.reduce(
+    (sum, product) => sum + Number(bulkQuantities[product._id]),
+    0
+  );
+
+  const invalidBulk = bulkProducts.some(invalidQuantity);
+
+  function openProduct(product, view) {
+    setSelected(product);
+    setPrice(String(product.price ?? 0));
+    setOperation("restock");
+    setQuantity("");
+    setReason("");
+    setFormError("");
+    setModal(view);
+  }
+
+  function openBulk() {
+    setOperation("restock");
+    setBulkQuantities({});
+    setInvoice("");
+    setDistributor("");
+    setFormError("");
+    setModal("bulk");
+  }
+
+  function closeModal() {
+    if (!savingRef.current) setModal(null);
+  }
+
+  function removeBulkProduct(id) {
+    setBulkQuantities((previous) => {
+      const next = { ...previous };
+      delete next[id];
+      return next;
+    });
+  }
+
+  async function runSave(action, successMessage) {
+    if (savingRef.current) return;
+
+    savingRef.current = true;
+    setBusy(true);
+    setFormError("");
+
+    try {
+      await action();
+      setModal(null);
+      toast.success(successMessage);
+      setReloadKey((key) => key + 1);
+    } catch (error) {
+      setFormError(getErrorMessage(error, "Could not save changes."));
+    } finally {
+      savingRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  function savePrice(event) {
+    event.preventDefault();
+    const amount = Number(price);
+
+    if (price.trim() === "" || !Number.isFinite(amount) || amount < 0) {
+      setFormError("Enter a valid price.");
+      return;
+    }
+
+    runSave(async () => {
+      const response = await productPriceUpdate({
+        productId: selected._id,
+        price: amount,
+      });
+
+      if (response?.data?.success === false) {
+        throw new Error(response.data.message || "Price update failed.");
+      }
+    }, "Product price updated.");
+  }
+
+  function saveSingleStock(event) {
+    event.preventDefault();
+
+    const units = Number(quantity);
+    const amount = Number(price);
+
+    if (!Number.isSafeInteger(units) || units < 1) {
+      setFormError("Enter a positive whole number of units.");
+      return;
+    }
+
+    if (operation === "sale" && units > Number(selected.quantity)) {
+      setFormError(`Only ${selected.quantity} units are available.`);
+      return;
+    }
+
+    if (price.trim() === "" || !Number.isFinite(amount) || amount < 0) {
+      setFormError("Enter a valid price.");
+      return;
+    }
+
+    runSave(
+      () =>
+        updateProductStock(selected._id, {
+          type: operation,
+          quantity: units,
+          price: amount,
+          reason: reason.trim(),
+        }),
+      "Product stock updated."
+    );
+  }
+
+  function saveBulk(event) {
+    event.preventDefault();
+
+    if (!changedProducts.length || invalidBulk) {
+      setFormError("Check the quantities before applying the movement.");
+      return;
+    }
+
+    const updates = changedProducts.map((product) => ({
+      ...product,
+      productId: product._id,
+      watts: product.watts,
+      typeName: product.typeName,
+      type: operation,
+      quantity: Number(bulkQuantities[product._id]),
+      invoiceNumber: operation === "sale" ? invoice.trim() : "",
+    }));
+
+    runSave(async () => {
+      await createFinishingGoodsHistory(
+        updates,
+        operation === "sale" ? distributor : ""
+      );
+
+      try {
+        await bulkUpdateProducts(updates);
+      } catch {
+        // History succeeded. Close this form to prevent accidental resubmission.
+        const message =
+          "History was recorded, but the stock update could not be confirmed. " +
+          "Check stock and movement history before trying again.";
+
+        setModal(null);
+        setReloadKey((key) => key + 1);
+        toast.error(message, { duration: 9000 });
+        throw new Error(message);
+      }
+    }, `${operation === "sale" ? "Sale" : "Restock"} recorded for ${totalUnits} units.`);
+  }
+
+  if (showDeliveryHistory !== "hidden") return null;
+
+  return (
+    <main className="ming-inventory min-h-full min-w-0 bg-[#f4f8fc] p-3 text-slate-900 sm:p-5 lg:p-8">
+      <style>{inventoryStyles}</style>
+      <Toaster position="top-right" />
+
+      <div className="mx-auto max-w-7xl space-y-5">
         {/* Header */}
-        <div className="mb-8">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-            <div>
-              <h1 className="text-2xl font-bold text-gray-900">Product Inventory</h1>
-              <p className="text-gray-500 mt-1">Manage your products and track stock levels</p>
-            </div>
-            <div className="flex gap-3">
-              <div className="relative w-full sm:w-72">
-                <select
-                  className="w-full pl-4 pr-10 py-2.5 bg-white border-2 border-gray-200 rounded-xl text-gray-700 font-medium cursor-pointer hover:border-blue-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-100 outline-none transition-all appearance-none text-sm shadow-sm"
-                  onChange={(e) => {
-                    const type = lightTypes.find(t => t.typeName === e.target.value);
-                    setSelectedType(type || null);
-                    setCurrentPage(1);
-                  }}
-                  value={selectedType?.typeName || ""}
-                >
-                  <option value="">📦 All Product Types</option>
-                  {lightTypes.map((type) => (
-                    <option key={type._id} value={type.typeName}>
-                      {type.typeName} • {products.filter(p => p.typeName === type.typeName).length} products
-                    </option>
-                  ))}
-                </select>
-                <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none">
-                  <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-                  </svg>
-                </div>
-              </div>
-                <button onClick={()=>{setShowDeliveryHistory('block')}} className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-900 sm:w-fit w-55 flex items-center gap-2 transition-all duration-300">
-                  <History className="w-4 h-4" />
-                  Delivery / Restock history
-                </button>
-            </div>
+        <header className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+          <div>
+            <h2 className="text-2xl font-semibold tracking-tight text-[#122738] sm:text-3xl">
+              Product inventory
+            </h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Track finished goods, receive stock, and record deliveries.
+            </p>
           </div>
-        </div>
 
-        {/* Statistics Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-          <div className="bg-white rounded-xl shadow-sm p-4 border-l-4 border-blue-500">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-500">Total Products</p>
-                <p className="text-2xl font-bold text-gray-900">{stats.total}</p>
-              </div>
-              <Package className="w-8 h-8 text-blue-500 opacity-50" />
-            </div>
-          </div>
-          <div className="bg-white rounded-xl shadow-sm p-4 border-l-4 border-orange-500">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-500">Low Stock Items</p>
-                <p className="text-2xl font-bold text-orange-600">{stats.lowStock}</p>
-              </div>
-              <AlertTriangle className="w-8 h-8 text-orange-500 opacity-50" />
-            </div>
-            <p className="text-xs text-orange-600 mt-1">⚠️ Needs attention</p>
-          </div>
-          <div className="bg-white rounded-xl shadow-sm p-4 border-l-4 border-red-500">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-500">Out of Stock</p>
-                <p className="text-2xl font-bold text-red-600">{stats.outOfStock}</p>
-              </div>
-              <XCircle className="w-8 h-8 text-red-500 opacity-50" />
-            </div>
-          </div>
-          <div className="bg-white rounded-xl shadow-sm p-4 border-l-4 border-green-500">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-500">Total Value</p>
-                <p className="text-2xl font-bold text-green-600">LKR.{stats.totalValue.toLocaleString()}</p>
-              </div>
-              <DollarSign className="w-8 h-8 text-green-500 opacity-50" />
-            </div>
-          </div>
-        </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={`${secondaryButton} ming-header-action`}
+              onClick={() => setShowDeliveryHistory("block")}
+            >
+              <History size={17} aria-hidden="true" />
+              Movement history
+            </button>
 
-        {/* Search and Filter */}
-        <div className="bg-white rounded-xl shadow-sm p-4 mb-8">
-          <div className="flex flex-wrap gap-4">
-            <div className="flex-1 min-w-50">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
-                <input
-                  type="text"
-                  placeholder="Search products..."
-                  value={searchTerm}
-                  onChange={(e) => {
-                    setSearchTerm(e.target.value);
-                    setCurrentPage(1);
-                  }}
-                  className="w-full pl-10 pr-4 focus:outline-0 shadow-2xl outline-2 outline-slate-400 py-2 rounded-lg focus:ring-2 focus:ring-blue-500"
+            <button
+              type="button"
+              className={`${primaryButton} ming-header-action`}
+              disabled={loading || Boolean(loadError) || filtered.length === 0}
+              onClick={openBulk}
+            >
+              <RefreshCw size={17} aria-hidden="true" />
+              Stock movement
+            </button>
+          </div>
+        </header>
+
+        {/* Animated summary cards */}
+        <dl
+          aria-label="Summary for matching products"
+          className="grid grid-cols-2 gap-3 xl:grid-cols-4"
+        >
+          {[
+            ["Products", filtered.length, "text-[#122738]"],
+            ["Low stock", stats.low, "text-amber-700"],
+            ["Out of stock", stats.empty, "text-rose-700"],
+            ["Stock value", currency.format(stats.value), "text-emerald-800"],
+          ].map(([label, value, color], index) => (
+            <div
+              key={label}
+              style={{ "--enter-delay": `${index * 40}ms` }}
+              className="ming-stat min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"
+            >
+              <dt className="text-xs font-semibold text-slate-600">{label}</dt>
+              <dd className={`mt-2 break-words text-xl font-semibold tracking-tight tabular-nums sm:text-2xl ${color}`}>
+                {loading || loadError ? "—" : value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+
+        {/* Search, filters, and product table */}
+        <section
+          aria-label="Inventory products"
+          className="overflow-hidden rounded-2xl border border-slate-200 bg-white"
+        >
+          <div className="grid gap-3 border-b border-slate-200 p-4 md:grid-cols-[1fr_15rem]">
+            <Field label="Search inventory">
+              <span className="relative block">
+                <Search
+                  size={17}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
                 />
-                {searchTerm && (
-                  <button
-                    onClick={() => setSearchTerm('')}
-                    className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-            </div>
-            <button 
-                onClick={() => setShowBulkUpdateModal(true)}
-                className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 flex items-center gap-2"
-              >
-                <RefreshCw className="w-4 h-4" />
-                Product deliver / Restock
-              </button>
-          </div>
-        </div>
+                <input
+                  type="search"
+                  value={search}
+                  placeholder="Search watts, name, type, or SKU"
+                  className={`${fieldClass} pl-10`}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setPage(1);
+                  }}
+                />
+              </span>
+            </Field>
 
-        {/* Product Table */}
-        <div className="bg-white rounded-xl shadow-sm overflow-hidden">
-          {filteredProducts.length === 0 ? (
-            <div className="text-center py-12">
-              <div className="inline-flex p-4 bg-gray-100 rounded-full mb-4">
-                <Package className="w-8 h-8 text-gray-400" />
-              </div>
-              <h3 className="text-lg font-semibold text-gray-800 mb-2">No Products Found</h3>
-              <p className="text-gray-500 text-sm">No products found matching your criteria</p>
+            <Field label="Product type">
+              <select
+                className={fieldClass}
+                value={typeFilter}
+                onChange={(event) => {
+                  setTypeFilter(event.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">All product types</option>
+                {lightTypes.map((type) => (
+                  <option key={type._id} value={type.typeName}>
+                    {type.typeName}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+
+          {loading ? (
+            <p role="status" className="flex items-center justify-center gap-2 py-14 text-sm text-slate-600">
+              <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />
+              Loading inventory…
+            </p>
+          ) : loadError ? (
+            <div role="alert" className="space-y-3 p-8 text-center">
+              <p className="text-sm text-rose-700">{loadError}</p>
+              <button className={secondaryButton} onClick={() => setReloadKey((key) => key + 1)}>
+                Try again
+              </button>
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="p-10 text-center">
+              <Package className="mx-auto mb-3 text-slate-400" size={28} aria-hidden="true" />
+              <p className="font-semibold">No matching products</p>
+              {(search || typeFilter) && (
+                <button
+                  className="mt-2 text-sm font-semibold text-blue-700 underline"
+                  onClick={() => {
+                    setSearch("");
+                    setTypeFilter("");
+                    setPage(1);
+                  }}
+                >
+                  Clear filters
+                </button>
+              )}
             </div>
           ) : (
             <>
               <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead className="bg-gray-50 border-b">
+                <table className="w-full min-w-[620px] text-left text-sm">
+                  <caption className="sr-only">Finished goods inventory</caption>
+                  <thead className="bg-slate-50 text-xs text-slate-600">
                     <tr>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Product</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Stock</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Price</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+                      {["Product", "Stock", "Status", "Unit price", "Actions"].map((heading) => (
+                        <th key={heading} scope="col" className="px-4 py-3 font-semibold">
+                          {heading}
+                        </th>
+                      ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-200">
-                    {paginatedProducts.map((product) => {
-                      const status = getStockStatus(product);
-                      const StockIcon = status.icon;
+
+                  <tbody className="divide-y divide-slate-100">
+                    {pageProducts.map((product, index) => {
+                      const status = stockStatus(product);
+                      const label = productLabel(product);
+
                       return (
-                        <tr key={product._id} className={` ${product.watts == 'All watts' && 'hidden'} hover:bg-gray-50 transition-colors`}>
-                          <td className="px-6 py-4">
-                            <div className="font-medium text-gray-900">{product.watts}</div>
-                            <div className="text-xs text-gray-500">{product.typeName}</div>
+                        <tr
+                          key={product._id}
+                          style={{ "--enter-delay": `${index * 20}ms` }}
+                          className="ming-product-row hover:bg-slate-50"
+                        >
+                          <td className="px-4 py-3">
+                            <div className="font-semibold text-[#122738]">{label}</div>
+                            <div className="mt-0.5 text-xs text-slate-500">{product.typeName}</div>
                           </td>
-                          <td className="px-6 py-4">
-                            <span className="px-2 py-1 text-xs rounded-full bg-blue-100 text-blue-700">
-                              {product.typeName}
-                            </span>
-                           </td>
-                          <td className="px-6 py-4">
-                            <div className="flex items-center gap-2">
-                              <span className="text-sm font-medium">{product.quantity}</span>
-                            </div>
-                           </td>
-                          <td className="px-6 py-4">
-                            <span className={`inline-flex items-center gap-1 px-2 py-1 text-xs rounded-full ${status.color}`}>
-                              <StockIcon className="w-3 h-3" />
+                          <td className="px-4 py-3 font-semibold tabular-nums">
+                            {product.quantity}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${status.color}`}>
                               {status.label}
                             </span>
-                           </td>
-                          <td className="px-6 py-4 text-gray-900 font-medium">
-                            {changeIntoUpdate && product._id === selectedProductId ? (
-                              <input 
-                                type="number"
-                                defaultValue={product.price}
-                                onChange={(e) => {setPrice(e.target.value);}}
-                                className="w-20 px-2 py-1 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
-                              />
-                            ) : (
-                              <p className="text-sm text-gray-500">
-                                LKR.{product.price}
-                              </p>
-                            )}
                           </td>
-                          <td className="px-6 py-4">
-                            <div className="flex gap-2">
-                              {changeIntoUpdate && product._id === selectedProductId ? 
-                              (<div className='flex gap-2'>
-                                <button 
-                                  onClick={() => {
-                                    setChangeIntoUpdate(false);
-                                    handleChangePrice(price);
-                                  }}
-                                  className="p-1 text-blue-600 hover:bg-blue-50 rounded"
-                                  title="Update Stock"
-                                >
-                                  <Check className='w-5 h-5' />
-                                </button> 
-                                <button 
-                                  onClick={() => {
-                                    setChangeIntoUpdate(false);
-                                    setSelectedProductId(null)
-                                  }}
-                                  className="p-1 text-red-600 hover:bg-blue-50 rounded"
-                                  title="Update Stock"
-                                >
-                                  <XIcon className='w-5 h-5' />
-                                </button>
-                              </div>) : 
-                              (<button 
-                                onClick={() => {
-                                  setChangeIntoUpdate(true);
-                                  setSelectedProductId(product._id);
-                                  setPrice(product.price)
-                                }}
-                                
-                                className="p-1 text-blue-600 hover:bg-blue-50 rounded"
-                                title="Update Stock"
+                          <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+                            {currency.format(product.price ?? 0)}
+                          </td>
+                          <td className="px-4 py-2">
+                            <div className="flex gap-1">
+                              <button
+                                className={iconButton}
+                                aria-label={`Edit price for ${label}`}
+                                title="Edit price"
+                                onClick={() => openProduct(product, "price")}
                               >
-                                <Edit2 className="w-4 h-4" />
-                              </button>)}
-                              
-                              <button 
-                                onClick={() => {
-                                  setSelectedProduct(product);
-                                  setShowDetailsModal(true);
-                                }}
-                                className="p-1 text-green-600 hover:bg-green-50 rounded" 
-                                title="View Details"
+                                <Pencil size={16} aria-hidden="true" />
+                              </button>
+                              <button
+                                className={iconButton}
+                                aria-label={`View details for ${label}`}
+                                title="View product details"
+                                onClick={() => openProduct(product, "details")}
                               >
-                                <Eye className="w-4 h-4" />
+                                <Eye size={17} aria-hidden="true" />
                               </button>
                             </div>
-                           </td>
-                         </tr>
+                          </td>
+                        </tr>
                       );
                     })}
                   </tbody>
                 </table>
               </div>
 
-              {/* Pagination */}
-              {totalPages > 1 && (
-                <div className="px-6 py-4 border-t flex justify-between items-center">
+              <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-2">
+                <p className="text-xs text-slate-600">
+                  {start + 1}–{start + pageProducts.length} of {filtered.length} products
+                </p>
+                <div className="flex items-center gap-2 text-xs text-slate-600">
                   <button
-                    onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                    className={iconButton}
+                    aria-label="Previous page"
                     disabled={currentPage === 1}
-                    className="p-2 text-gray-600 hover:bg-gray-100 rounded disabled:opacity-50"
+                    onClick={() => setPage(currentPage - 1)}
                   >
-                    <ChevronLeft className="w-5 h-5" />
+                    <ChevronLeft size={18} aria-hidden="true" />
                   </button>
-                  <span className="text-sm text-gray-600">
-                    Page {currentPage} of {totalPages}
-                  </span>
+                  <span>Page {currentPage} of {totalPages}</span>
                   <button
-                    onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                    className={iconButton}
+                    aria-label="Next page"
                     disabled={currentPage === totalPages}
-                    className="p-2 text-gray-600 hover:bg-gray-100 rounded disabled:opacity-50"
+                    onClick={() => setPage(currentPage + 1)}
                   >
-                    <ChevronRight className="w-5 h-5" />
+                    <ChevronRight size={18} aria-hidden="true" />
                   </button>
                 </div>
-              )}
+              </footer>
             </>
           )}
-        </div>
+        </section>
+      </div>
 
-        {/* Footer Stats */}
-        {filteredProducts.length > 0 && (
-          <div className="mt-4 text-center text-sm text-gray-500">
-            Showing {paginatedProducts.length} of {filteredProducts.length} products
-          </div>
-        )}
-
-        {/* Product Details Modal */}
-        {showDetailsModal && selectedProduct && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-            <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-              <div className="px-6 py-4 border-b flex justify-between items-center sticky top-0 bg-white">
-                <h3 className="text-xl font-semibold text-gray-900">Product Details</h3>
-                <button onClick={() => setShowDetailsModal(false)} className="text-gray-400 hover:text-gray-600">
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-              <div className="p-6">
-                {/* Product Image */}
-                <div className="flex justify-center mb-6">
-                  <div className="w-32 h-32 bg-gray-100 rounded-xl flex items-center justify-center">
-                    {selectedProduct.image ? (
-                      <img src={selectedProduct.image} alt={selectedProduct.name} className="w-full h-full object-cover rounded-xl" />
-                    ) : (
-                      <Package className="w-12 h-12 text-gray-400" />
-                    )}
-                  </div>
-                </div>
-
-                {/* Basic Info */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-                  <div>
-                    <label className="text-xs text-gray-500 uppercase font-semibold">Product Name</label>
-                    <p className="text-gray-900 font-medium">{selectedProduct.name}</p>
-                  </div>
-                  <div>
-                    <label className="text-xs text-gray-500 uppercase font-semibold">SKU</label>
-                    <p className="text-gray-900 font-medium">{selectedProduct.sku}</p>
-                  </div>
-                  <div>
-                    <label className="text-xs text-gray-500 uppercase font-semibold">Type</label>
-                    <p className="text-gray-900 font-medium">{selectedProduct.type}</p>
-                  </div>
-                  <div>
-                    <label className="text-xs text-gray-500 uppercase font-semibold">Category</label>
-                    <p className="text-gray-900 font-medium">{selectedProduct.category || 'N/A'}</p>
-                  </div>
-                  <div>
-                    <label className="text-xs text-gray-500 uppercase font-semibold">Price</label>
-                    <p className="font-medium text-xl text-green-600">${selectedProduct.price}</p>
-                  </div>
-                  <div>
-                    <label className="text-xs text-gray-500 uppercase font-semibold">Cost</label>
-                    <p className="text-gray-900 font-medium">${selectedProduct.cost || 'N/A'}</p>
-                  </div>
-                </div>
-
-                {/* Stock Information */}
-                <div className="bg-gray-50 rounded-lg p-4 mb-6">
-                  <h4 className="font-semibold text-gray-800 mb-3">Stock Information</h4>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-xs text-gray-500 uppercase font-semibold">Current Stock</label>
-                      <p className={`text-2xl font-bold ${
-                        selectedProduct.quantity === 0 ? 'text-red-600' : 
-                        selectedProduct.quantity <= (selectedProduct.minStock || 10) ? 'text-orange-600' : 'text-green-600'
-                      }`}>
-                        {selectedProduct.quantity} units
-                      </p>
-                    </div>
-                    <div>
-                      <label className="text-xs text-gray-500 uppercase font-semibold">Min Stock Level</label>
-                      <p className="text-gray-900 font-medium">{selectedProduct.minStock || 10} units</p>
-                    </div>
-                    <div>
-                      <label className="text-xs text-gray-500 uppercase font-semibold">Max Stock</label>
-                      <p className="text-gray-900 font-medium">{selectedProduct.maxStock || 'Unlimited'}</p>
-                    </div>
-                    <div>
-                      <label className="text-xs text-gray-500 uppercase font-semibold">Unit</label>
-                      <p className="text-gray-900 font-medium">{selectedProduct.unit || 'pcs'}</p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Description */}
-                {selectedProduct.description && (
-                  <div className="mb-6">
-                    <label className="text-xs text-gray-500 uppercase font-semibold">Description</label>
-                    <p className="text-gray-700 mt-1">{selectedProduct.description}</p>
-                  </div>
-                )}
-
-                {/* Location Info */}
-                {selectedProduct.location && (
-                  <div className="mb-6">
-                    <label className="text-xs text-gray-500 uppercase font-semibold">Storage Location</label>
-                    <div className="grid grid-cols-3 gap-2 mt-2">
-                      {selectedProduct.location.warehouse && (
-                        <div className="bg-blue-50 rounded-lg p-2 text-center">
-                          <p className="text-xs text-gray-500">Warehouse</p>
-                          <p className="font-medium">{selectedProduct.location.warehouse}</p>
-                        </div>
-                      )}
-                      {selectedProduct.location.shelf && (
-                        <div className="bg-blue-50 rounded-lg p-2 text-center">
-                          <p className="text-xs text-gray-500">Shelf</p>
-                          <p className="font-medium">{selectedProduct.location.shelf}</p>
-                        </div>
-                      )}
-                      {selectedProduct.location.bin && (
-                        <div className="bg-blue-50 rounded-lg p-2 text-center">
-                          <p className="text-xs text-gray-500">Bin</p>
-                          <p className="font-medium">{selectedProduct.location.bin}</p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Supplier Info */}
-                {selectedProduct.supplier && (
-                  <div className="mb-6">
-                    <label className="text-xs text-gray-500 uppercase font-semibold">Supplier Information</label>
-                    <div className="mt-2 p-3 bg-gray-50 rounded-lg">
-                      <p className="text-sm"><span className="font-medium">Name:</span> {selectedProduct.supplier.name}</p>
-                      <p className="text-sm"><span className="font-medium">Contact:</span> {selectedProduct.supplier.contact}</p>
-                      {selectedProduct.supplier.email && (
-                        <p className="text-sm"><span className="font-medium">Email:</span> {selectedProduct.supplier.email}</p>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Timestamps */}
-                <div className="text-xs text-gray-400 border-t pt-4">
-                  <p>Created: {new Date(selectedProduct.createdAt).toLocaleString()}</p>
-                  <p>Last Updated: {new Date(selectedProduct.updatedAt).toLocaleString()}</p>
-                </div>
-
-                <div className="flex gap-3 mt-6">
-                  <button
-                    onClick={() => {
-                      setShowDetailsModal(false);
-                      setShowStockModal(true);
-                    }}
-                    className="flex-1 bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700"
-                  >
-                    Update Stock
-                  </button>
-                  <button
-                    onClick={() => setShowDetailsModal(false)}
-                    className="flex-1 bg-gray-200 text-gray-700 py-2 rounded-lg hover:bg-gray-300"
-                  >
-                    Close
-                  </button>
-                </div>
+      {/* Product details */}
+      {modal === "details" && selected && (
+        <Modal title="Product details" onClose={closeModal}>
+          <div className="space-y-5 p-5">
+            <div className="flex items-center gap-3">
+              {selected.image ? (
+                <img
+                  src={selected.image}
+                  alt={selected.name || productLabel(selected)}
+                  className="h-16 w-16 rounded-xl border border-slate-200 object-cover"
+                />
+              ) : (
+                <span className="grid h-16 w-16 place-items-center rounded-xl bg-blue-50 text-blue-800">
+                  <Package size={26} aria-hidden="true" />
+                </span>
+              )}
+              <div>
+                <h3 className="text-lg font-semibold">{productLabel(selected)}</h3>
+                <p className="text-sm text-slate-600">{selected.typeName}</p>
               </div>
             </div>
-          </div>
-        )}
 
-        {/* Single Product Stock Update Modal */}
-        {showStockModal && selectedProduct && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-            <div className="bg-white rounded-xl shadow-xl max-w-md w-full">
-              <div className="px-6 py-4 border-b flex justify-between items-center">
-                <h3 className="text-lg font-semibold text-gray-900">
-                  Update Stock - {selectedProduct.name}
-                </h3>
-                <button onClick={() => setShowStockModal(false)} className="text-gray-400 hover:text-gray-600">
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-              <div className="p-6">
-                <div className="mb-4">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Transaction Type</label>
-                  <div className="flex gap-3">
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="radio"
-                        value="restock"
-                        checked={stockUpdate.type === "restock"}
-                        onChange={(e) => setStockUpdate({ ...stockUpdate, type: e.target.value })}
-                        className="text-blue-600"
-                      />
-                      <span className="flex items-center gap-1">➕ Restock (+)</span>
-                    </label>
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="radio"
-                        value="sale"
-                        checked={stockUpdate.type === "sale"}
-                        onChange={(e) => setStockUpdate({ ...stockUpdate, type: e.target.value })}
-                        className="text-blue-600"
-                      />
-                      <span className="flex items-center gap-1">➖ Sale/Damage (-)</span>
-                    </label>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+              {[
+                ["Product name", selected.name],
+                ["SKU", selected.sku],
+                ["Type", selected.type || selected.typeName],
+                ["Category", selected.category],
+                ["Price", currency.format(selected.price ?? 0)],
+                ["Cost", selected.cost != null ? currency.format(selected.cost) : "—"],
+                ["Current stock", selected.quantity],
+                ["Minimum stock", selected.minStock ?? DEFAULT_MIN_STOCK],
+                ["Maximum stock", selected.maxStock ?? "Unlimited"],
+                ["Unit", selected.unit || "pcs"],
+                ["Warehouse", selected.location?.warehouse],
+                ["Shelf", selected.location?.shelf],
+                ["Bin", selected.location?.bin],
+                ["Supplier", selected.supplier?.name],
+                ["Supplier contact", selected.supplier?.contact],
+                ["Supplier email", selected.supplier?.email],
+                ["Created", formatDate(selected.createdAt)],
+                ["Last updated", formatDate(selected.updatedAt)],
+              ]
+                .filter(([, value]) => value != null && value !== "")
+                .map(([label, value]) => (
+                  <div key={label} className="min-w-0">
+                    <dt className="text-xs text-slate-500">{label}</dt>
+                    <dd className="mt-1 break-words text-sm font-medium">{String(value)}</dd>
                   </div>
+                ))}
+            </dl>
+
+            {selected.description && (
+              <p className="border-t border-slate-200 pt-3 text-sm text-slate-600">
+                {selected.description}
+              </p>
+            )}
+
+            <button className={primaryButton} onClick={() => openProduct(selected, "stock")}>
+              <Plus size={16} aria-hidden="true" /> Update stock
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {/* Price editing and single-product stock updates */}
+      {(modal === "price" || modal === "stock") && selected && (
+        <Modal
+          title={modal === "price" ? "Edit unit price" : "Update stock"}
+          busy={busy}
+          onClose={closeModal}
+        >
+          <form onSubmit={modal === "price" ? savePrice : saveSingleStock}>
+            <fieldset disabled={busy} className="space-y-4 p-5">
+              <div className="rounded-xl bg-slate-50 p-3">
+                <p className="font-semibold">
+                  {productLabel(selected)} · {selected.typeName}
+                </p>
+                <p className="mt-1 text-xs text-slate-600">
+                  Current stock: {selected.quantity} {selected.unit || "units"}
+                </p>
+              </div>
+
+              {modal === "stock" && (
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Movement">
+                    <select
+                      className={fieldClass}
+                      value={operation}
+                      onChange={(event) => setOperation(event.target.value)}
+                    >
+                      <option value="restock">Restock</option>
+                      <option value="sale">Sale</option>
+                    </select>
+                  </Field>
+
+                  <Field label="Quantity">
+                    <input
+                      required
+                      type="number"
+                      min="1"
+                      step="1"
+                      max={operation === "sale" ? selected.quantity : undefined}
+                      value={quantity}
+                      onChange={(event) => setQuantity(event.target.value)}
+                      className={fieldClass}
+                    />
+                  </Field>
                 </div>
-                <div className="mb-4">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Quantity</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={stockUpdate.quantity}
-                    onChange={(e) => setStockUpdate({ ...stockUpdate, quantity: parseInt(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div className="mb-4">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Price</label>
-                  <input
-                    placeholder='LKR'
-                    type="number"
-                    min="1"
-                    value={stockUpdate.price}
-                    onChange={(e) => setStockUpdate({ ...stockUpdate, price: parseInt(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div className="mb-4">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Reason (Optional)</label>
+              )}
+
+              <Field label="Unit price (LKR)">
+                <input
+                  required
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  className={fieldClass}
+                  value={price}
+                  onChange={(event) => setPrice(event.target.value)}
+                />
+              </Field>
+
+              {modal === "stock" && (
+                <Field label="Reason (optional)">
                   <textarea
-                    rows="2"
-                    value={stockUpdate.reason}
-                    onChange={(e) => setStockUpdate({ ...stockUpdate, reason: e.target.value })}
-                    placeholder="e.g., Supplier delivery, Customer order, etc."
-                    className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500"
+                    rows={2}
+                    className={fieldClass}
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                    placeholder="e.g. Supplier delivery"
                   />
-                </div>
-                {stockUpdate.type === "sale" && stockUpdate.quantity > selectedProduct.quantity && (
-                  <p className="text-red-500 text-sm mb-3">
-                    ⚠️ Cannot remove more than available stock ({selectedProduct.quantity} units)
-                  </p>
-                )}
-                <div className="flex gap-3">
-                  <button
-                    onClick={updateStock}
-                    disabled={stockUpdate.quantity <= 0 || (stockUpdate.type === "sale" && stockUpdate.quantity > selectedProduct.quantity)}
-                    className="flex-1 bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50"
-                  >
-                    Update Stock
-                  </button>
-                  <button
-                    onClick={() => setShowStockModal(false)}
-                    className="flex-1 bg-gray-200 text-gray-700 py-2 rounded-lg hover:bg-gray-300"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
+                </Field>
+              )}
 
-        {/* UPDATED Bulk Update Modal with Single Operation Control */}
-        {showBulkUpdateModal && (
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fadeIn">
-            <div className="bg-white rounded-2xl shadow-2xl max-w-6xl w-full max-h-[92vh] flex flex-col overflow-hidden">
-              
-              {/* Header */}
-              <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gradient-to-r from-purple-50 via-white to-purple-50">
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-purple-500 to-purple-700 flex items-center justify-center shadow-lg shadow-purple-500/30">
-                    <Package className="w-5 h-5 text-white" />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-gray-900">Product Delivery / Restock</h3>
-                    <p className="text-xs text-gray-500">
-                      Update multiple products at once — fast and efficient
-                    </p>
-                  </div>
-                </div>
-                <button
-                  onClick={() => {
-                    setShowBulkUpdateModal(false);
-                    setBulkSelectedProducts([]);
-                    setAvailableProducts([]);
-                    setBulkOperation('restock');
-                  }}
-                  className="w-9 h-9 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-all"
-                >
-                  <X className="w-5 h-5" />
+              {formError && (
+                <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">
+                  {formError}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2">
+                <button type="button" className={secondaryButton} onClick={closeModal}>
+                  Cancel
+                </button>
+                <button type="submit" className={primaryButton}>
+                  {busy && <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />}
+                  {busy ? "Saving…" : modal === "price" ? "Save price" : "Save movement"}
                 </button>
               </div>
+            </fieldset>
+          </form>
+        </Modal>
+      )}
 
-              {/* Progress / Stepper Bar */}
-              <div className="px-6 py-3 bg-gray-50 border-b border-gray-100">
-                <div className="flex items-center gap-2 text-xs">
-                  <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full ${
-                    bulkOperation ? 'bg-purple-100 text-purple-700' : 'bg-gray-200 text-gray-500'
-                  }`}>
-                    <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center font-bold">1</span>
-                    Choose Operation
-                  </div>
-                  <ChevronRight className="w-3 h-3 text-gray-400" />
-                  <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full ${
-                    bulkSelectedProducts.length > 0 ? 'bg-purple-100 text-purple-700' : 'bg-gray-200 text-gray-500'
-                  }`}>
-                    <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center font-bold">2</span>
-                    Select Products
-                  </div>
-                  <ChevronRight className="w-3 h-3 text-gray-400" />
-                  <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full ${
-                    Object.values(bulkUpdates).some(u => u.quantity > 0) ? 'bg-purple-100 text-purple-700' : 'bg-gray-200 text-gray-500'
-                  }`}>
-                    <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center font-bold">3</span>
-                    Set Quantities
-                  </div>
-                  <ChevronRight className="w-3 h-3 text-gray-400" />
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gray-200 text-gray-500">
-                    <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center font-bold">4</span>
-                    Apply
-                  </div>
-                </div>
-              </div>
+      {/* Bulk sale and restock */}
+      {modal === "bulk" && (
+        <Modal title="Stock movement" wide busy={busy} onClose={closeModal}>
+          <form onSubmit={saveBulk}>
+            <fieldset disabled={busy} className="min-w-0 space-y-5 p-4 sm:p-6">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field label="Movement type">
+                  <select
+                    className={fieldClass}
+                    value={operation}
+                    onChange={(event) => setOperation(event.target.value)}
+                  >
+                    <option value="restock">Restock</option>
+                    <option value="sale">Sale / delivery</option>
+                  </select>
+                </Field>
 
-              {/* Main Content */}
-              <div className="flex-1 overflow-y-auto p-6 bg-gray-50/50">
-                
-                {/* Step 1: Operation Type & Quick Quantity */}
-                <div className="mb-6 bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
-                  <div className="flex items-center gap-2 mb-4">
-                    <div className="w-6 h-6 rounded-full bg-purple-100 text-purple-700 flex items-center justify-center text-xs font-bold">1</div>
-                    <h4 className="font-semibold text-gray-800">Choose operation & set quantity for all</h4>
-                  </div>
-                  
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    {/* Operation Toggle */}
-                    <div>
-                      <label className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-2 block">
-                        Operation Type
-                      </label>
-                      <div className="grid grid-cols-2 gap-2 p-1 bg-gray-100 rounded-xl">
-                        <button
-                          onClick={() => applyOperationToAll('restock')}
-                          className={`relative px-4 py-2.5 rounded-lg font-semibold transition-all flex items-center justify-center gap-2 ${
-                            bulkOperation === 'restock'
-                              ? 'bg-white text-green-700 shadow-md'
-                              : 'text-gray-600 hover:text-gray-800'
-                          }`}
-                        >
-                          <Plus className="w-4 h-4" />
-                          Restock
-                          {bulkOperation === 'restock' && (
-                            <span className="absolute top-1 right-1 w-2 h-2 bg-green-500 rounded-full" />
-                          )}
-                        </button>
-                        <button
-                          onClick={() => applyOperationToAll('sale')}
-                          className={`relative px-4 py-2.5 rounded-lg font-semibold transition-all flex items-center justify-center gap-2 ${
-                            bulkOperation === 'sale'
-                              ? 'bg-white text-red-700 shadow-md'
-                              : 'text-gray-600 hover:text-gray-800'
-                          }`}
-                        >
-                          <Minus className="w-4 h-4" />
-                          Sale
-                          {bulkOperation === 'sale' && (
-                            <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
+                {operation === "sale" && (
+                  <>
+                    <Field label="Invoice number">
+                      <input
+                        className={fieldClass}
+                        value={invoice}
+                        onChange={(event) => setInvoice(event.target.value)}
+                      />
+                    </Field>
 
-                    <div className='flex gap-2 justify-evenly'>
-                      <div>
-                        <label className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-2 block">
-                          Enter invoice No
-                        </label>
-                        <div className="flex gap-2 pt-1">
-                          <div className="relative flex-1">
-                            <input
-                              type="text"
-                              min="0"
-                              placeholder="Enter invoice No"
-                              onChange={(e) => setInvoiceNumber(e.target.value)}
-                              disabled={bulkOperation === 'restock'}
-                              className="w-full pl-5 pr-3 py-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none transition-all"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                      <div>
-                        <label className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-2 block">
-                          Select distributor
-                        </label>
-                        <div className="flex gap-2 pt-1">
-                          <div className="relative flex-1">
-                            <select name="distributor" id=""
-                              disabled={bulkOperation === 'restock'}
-                              onChange={(e)=>{
-                                setSelectedDistributor(e.target.value);
-                              }}
-                              className="w-full pl-2 mr-3 py-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none transition-all"
-                            >
-                              <option value="">Select distributor</option>
-                              {[
-                                'Trincomale',
-                                'Ampara',
-                                'Badulla',
-                                'Colombo'
-                              ].map(o =>(
-                                <option key={o} value={o}>{o}</option>
-                              ))}
-                            </select>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                    
-                  </div>
-                </div>
-
-                {/* Step 2: Product Selection */}
-                <div className="mb-6 bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
-                  <div className="flex items-center gap-2 mb-4">
-                    <div className="w-6 h-6 rounded-full bg-purple-100 text-purple-700 flex items-center justify-center text-xs font-bold">2</div>
-                    <h4 className="font-semibold text-gray-800">Add products to update</h4>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    <div className="relative flex-1 min-w-[250px]">
-                      <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Field label="Distributor">
                       <select
-                        onChange={(e) => {
-                          if (e.target.value) {
-                            addProductToBulk(e.target.value);
-                            e.target.value = '';
-                          }
-                        }}
-                        className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-sm outline-none transition-all bg-white"
-                        value=""
+                        className={fieldClass}
+                        value={distributor}
+                        onChange={(event) => setDistributor(event.target.value)}
                       >
-                        <option value="">+ Search and add product...</option>
-                        {availableProducts.map(product => (
-                          <option className={`${product.watts === "All watts" && 'hidden'}`} key={product._id} value={product._id}>
-                            {product.watts} — Stock: {product.quantity} | Variant: {product.typeName}
+                        <option value="">Select distributor</option>
+                        {DISTRIBUTORS.map((name) => (
+                          <option key={name} value={name}>
+                            {name}
                           </option>
                         ))}
                       </select>
-                    </div>
-                    
-                    <button
-                      onClick={selectAllProducts}
-                      className="px-4 py-2.5 bg-purple-50 text-purple-700 border border-purple-200 rounded-lg hover:bg-purple-100 text-sm font-medium transition-all flex items-center gap-1.5"
-                    >
-                      <CheckSquare className="w-4 h-4" />
-                      Select All ({bulkSelectedProducts.filter(product => product.watts !== "All watts").length})
-                    </button>
-                    
-                    <button
-                      onClick={clearAllProducts}
-                      disabled={bulkSelectedProducts.length === 0}
-                      className="px-4 py-2.5 bg-gray-50 text-gray-700 border border-gray-200 rounded-lg hover:bg-gray-100 text-sm font-medium transition-all flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                      Clear All
-                    </button>
-                  </div>
-                </div>
-
-                {/* Step 3: Products Table */}
-                <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
-                  <div className="px-5 py-3 border-b border-gray-100 bg-gray-50 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded-full bg-purple-100 text-purple-700 flex items-center justify-center text-xs font-bold">3</div>
-                      <h4 className="font-semibold text-gray-800">Review & set individual quantities</h4>
-                    </div>
-                    {bulkSelectedProducts.length > 0 && (
-                      <span className="text-xs bg-purple-100 text-purple-700 px-2.5 py-1 rounded-full font-semibold">
-                        { bulkSelectedProducts.filter((pro )=> pro.watts !== "All watts" ).length } products
-                      </span>
-                    )}
-                  </div>
-
-                  {bulkSelectedProducts.length === 0 ? (
-                    <div className="text-center py-16 px-6">
-                      <div className="inline-flex p-5 bg-gradient-to-br from-purple-100 to-purple-50 rounded-full mb-4">
-                        <Package className="w-10 h-10 text-purple-400" />
-                      </div>
-                      <h4 className="text-lg font-semibold text-gray-900 mb-1">No Products Selected Yet</h4>
-                      <p className="text-gray-500 text-sm max-w-sm mx-auto">
-                        Use the dropdown above to add products, or click "Select All" to add everything at once
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full">
-                        <thead className="bg-gray-50 border-b border-gray-200">
-                          <tr>
-                            <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Product</th>
-                            <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Current Stock</th>
-                            <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                              Quantity to {bulkOperation === 'restock' ? 'Add' : 'Remove'}
-                            </th>
-                            <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">After Update</th>
-                            <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Action</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100">
-                          {bulkSelectedProducts.map((product) => {
-                            const update = bulkUpdates[product._id] || { quantity: 0, type: bulkOperation };
-                            return (
-                              <BulkProductRow
-                                key={product._id}
-                                product={product}
-                                bulkOperation={bulkOperation}
-                                update={update}
-                                removeProductFromBulk={removeProductFromBulk}
-                                updateBulkItem={updateBulkItem}
-                              />
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
+                    </Field>
+                  </>
+                )}
               </div>
 
-              {/* Footer with Summary */}
-              <div className="border-t border-gray-200 bg-white">
-                {/* Summary Stats */}
-                <div className="px-6 py-3 bg-gradient-to-r from-purple-50 via-white to-purple-50 border-b border-gray-100 grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <div>
-                    <p className="text-xs text-gray-500 font-medium">Products Selected</p>
-                    <p className="text-lg font-bold text-purple-700">
-                      {bulkSelectedProducts.filter(product => product.watts !== "All watts").length}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-gray-500 font-medium">Operation</p>
-                    <p className={`text-lg font-bold capitalize ${
-                      bulkOperation === 'restock' ? 'text-green-600' : 'text-red-600'
-                    }`}>
-                      {bulkOperation === 'restock' ? '➕ Restock' : '➖ Sale'}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-gray-500 font-medium">Total Units</p>
-                    <p className="text-lg font-bold text-gray-800">
-                      {Object.values(bulkUpdates).reduce((sum, u) => sum + Number(u.quantity || 0), 0)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-gray-500 font-medium">Items with Changes</p>
-                    <p className="text-lg font-bold text-blue-600">
-                      {Object.values(bulkUpdates).filter(u => u.quantity > 0).length}
-                    </p>
-                  </div>
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="min-w-0 basis-full sm:flex-1">
+                  <Field label="Add a product">
+                    <select
+                      className={fieldClass}
+                      value=""
+                      onChange={(event) => {
+                        const id = event.target.value;
+                        if (id) {
+                          setBulkQuantities((previous) => ({ ...previous, [id]: "" }));
+                        }
+                      }}
+                    >
+                      <option value="">Choose a product</option>
+                      {filtered
+                        .filter((product) => !(product._id in bulkQuantities))
+                        .map((product) => (
+                          <option key={product._id} value={product._id}>
+                            {productLabel(product)} · {product.typeName} · {product.quantity} available
+                          </option>
+                        ))}
+                    </select>
+                  </Field>
                 </div>
 
-                {/* Action Buttons */}
-                <div className="px-6 py-4 flex gap-3">
-                  <button
-                    onClick={() => {
-                      setShowBulkUpdateModal(false);
-                      setBulkSelectedProducts([]);
-                      setAvailableProducts([]);
-                      setBulkOperation('restock');
-                    }}
-                    className="px-6 py-2.5 bg-gray-100 text-gray-700 rounded-xl hover:bg-gray-200 font-semibold transition-colors"
-                  >
+                <button
+                  type="button"
+                  className={secondaryButton}
+                  disabled={bulkProducts.length === filtered.length}
+                  onClick={() => {
+                    setBulkQuantities((previous) =>
+                      Object.fromEntries(
+                        filtered.map((product) => [
+                          product._id,
+                          previous[product._id] ?? "",
+                        ])
+                      )
+                    );
+                  }}
+                >
+                  Select all ({filtered.length})
+                </button>
+
+                <button
+                  type="button"
+                  className={secondaryButton}
+                  disabled={bulkProducts.length === 0}
+                  onClick={() => setBulkQuantities({})}
+                >
+                  Clear
+                </button>
+              </div>
+
+              {bulkProducts.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-slate-300 p-7 text-center text-sm text-slate-600">
+                  Choose a product to enter a quantity and preview its new stock.
+                </p>
+              ) : (
+                <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200">
+                  {bulkProducts.map((product) => {
+                    const id = product._id;
+                    const units = Number(bulkQuantities[id]);
+                    const current = Number(product.quantity ?? 0);
+                    const after = operation === "restock" ? current + units : current - units;
+                    const invalid = invalidQuantity(product);
+
+                    return (
+                      <li
+                        key={id}
+                        className="ming-bulk-row grid grid-cols-[1fr_auto] items-center gap-3 p-3
+                          sm:grid-cols-[1fr_7rem_8rem_auto]"
+                      >
+                        <div className="col-span-2 min-w-0 sm:col-span-1">
+                          <p className="font-semibold">
+                            {productLabel(product)} · {product.typeName}
+                          </p>
+                          <p className="mt-1 text-xs text-slate-600">
+                            In stock: {current}
+                          </p>
+                        </div>
+
+                        <Field label={operation === "restock" ? "Units to add" : "Units to sell"}>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            max={operation === "sale" ? current : undefined}
+                            aria-label={`Quantity for ${productLabel(product)} ${product.typeName}`}
+                            aria-invalid={invalid}
+                            placeholder="0"
+                            value={bulkQuantities[id]}
+                            className={fieldClass}
+                            onChange={(event) => {
+                              const value = event.target.value;
+                              setBulkQuantities((previous) => ({
+                                ...previous,
+                                [id]: value,
+                              }));
+                            }}
+                          />
+                        </Field>
+
+                        <div>
+                          <p className="text-xs text-slate-500">After movement</p>
+                          <p className={`text-sm font-semibold tabular-nums ${invalid ? "text-rose-700" : "text-slate-900"}`}>
+                            {invalid ? "Check quantity" : `${after} units`}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          className={iconButton}
+                          aria-label={`Remove ${productLabel(product)} ${product.typeName}`}
+                          title="Remove product"
+                          onClick={() => removeBulkProduct(id)}
+                        >
+                          <Trash2 size={16} aria-hidden="true" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              {invalidBulk && (
+                <p role="alert" className="flex items-center gap-2 text-sm text-rose-700">
+                  <AlertTriangle size={16} aria-hidden="true" />
+                  Enter whole units. A sale cannot exceed the available stock.
+                </p>
+              )}
+
+              {formError && (
+                <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">
+                  {formError}
+                </p>
+              )}
+
+              <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
+                <p className="text-sm text-slate-600" aria-live="polite">
+                  <strong className="text-slate-900">{totalUnits}</strong> units
+                  {" · "}
+                  {changedProducts.length} products with changes
+                </p>
+
+                <div className="flex gap-2">
+                  <button type="button" className={secondaryButton} onClick={closeModal}>
                     Cancel
                   </button>
+
                   <button
-                    onClick={() => { handleBulkUpdate(); setInvoiceNumber(''); setSelectedDistributor(''); }}
-                    disabled={bulkLoading || bulkSelectedProducts.length === 0 || Object.values(bulkUpdates).every(u => !u.quantity)}
-                    className={`flex-1 py-2.5 rounded-xl font-semibold transition-all flex items-center justify-center gap-2 shadow-lg ${
-                      bulkOperation === 'restock'
-                        ? 'bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white shadow-green-500/30'
-                        : 'bg-gradient-to-r from-red-500 to-rose-600 hover:from-red-600 hover:to-rose-700 text-white shadow-red-500/30'
-                    } disabled:from-gray-300 disabled:to-gray-400 disabled:shadow-none disabled:cursor-not-allowed`}
+                    type="submit"
+                    className={primaryButton}
+                    disabled={busy || invalidBulk || changedProducts.length === 0}
                   >
-                    {bulkLoading ? (
-                      <>
-                        <LoaderCircle className="w-5 h-5 animate-spin" />
-                        Updating {bulkSelectedProducts.length} products...
-                      </>
-                    ) : (
-                      <>
-                        <Save className="w-5 h-5" />
-                        Apply {bulkOperation === 'restock' ? 'Restock' : 'Sale'} ({bulkSelectedProducts.length} products)
-                      </>
-                    )}
+                    {busy && <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />}
+                    {busy ? "Saving…" : operation === "sale" ? "Record sale" : "Apply restock"}
                   </button>
                 </div>
-              </div>
-            </div>
-            
-            {/* Animation styles */}
-            <style>{`
-              @keyframes fadeIn {
-                from { opacity: 0; }
-                to { opacity: 1; }
-              }
-              .animate-fadeIn { animation: fadeIn 0.2s ease-out; }
-            `}</style>
-          </div>
-        )}
-      </div>
-    </div>
+              </footer>
+            </fieldset>
+          </form>
+        </Modal>
+      )}
+    </main>
   );
 }

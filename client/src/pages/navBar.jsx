@@ -1,385 +1,402 @@
-import { useState, useEffect } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
-  Repeat2Icon,
-  BookCheck,
-  Settings,
-  UserCheck,
-  PackageCheckIcon,
-  User,
-  LogOut,
+  createElement,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { Link, NavLink, useNavigate } from "react-router-dom";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import {
   ChevronRight,
-  X,
-  Bell,
-  HelpCircle,
-  LayoutDashboard,
-  CalendarCheck,
+  LogOut,
+  PackageCheckIcon,
+  Repeat2Icon,
+  TrendingUp,
+  User,
   Wifi,
-  TrendingUp
+  X,
 } from "lucide-react";
+
 import { handleLogout } from "./commonFun/logout";
-import {loggedOut} from "../api/userAPI"
+import { loggedOut } from "../api/userAPI";
+import BrandLogo from "./brandLogo";
+
+const MENU = [
+  {
+    label: "Employees",
+    path: "/employee",
+    icon: User,
+    roles: ["Admin"],
+  },
+  {
+    label: "Finished goods",
+    path: "/finishedGoods",
+    icon: PackageCheckIcon,
+    roles: ["Admin", "Finishing-goods-SK"],
+  },
+  {
+    label: "Parts inventory",
+    path: "/inventory",
+    icon: Repeat2Icon,
+    roles: ["Admin", "Component-parts-SK"],
+  },
+  {
+    label: "Reports",
+    path: "/reports",
+    icon: TrendingUp,
+    roles: ["Admin"],
+  },
+  {
+    label: "Device sync",
+    path: "/settings",
+    icon: Wifi,
+    roles: ["Admin"],
+  },
+];
+
+const DESKTOP_QUERY = "(min-width: 64rem)";
+
+const focusStyle =
+  "focus-visible:outline focus-visible:outline-2 " +
+  "focus-visible:outline-offset-2 focus-visible:outline-blue-500";
+
+const MotionDiv = motion.div;
+const MotionSpan = motion.span;
+
+function isDesktop() {
+  return window.matchMedia(DESKTOP_QUERY).matches;
+}
+
+function subscribeToWidth(update) {
+  const query = window.matchMedia(DESKTOP_QUERY);
+
+  query.addEventListener("change", update);
+  return () => query.removeEventListener("change", update);
+}
+
+// Used by both the mobile drawer and the sign-out confirmation.
+// A native dialog keeps keyboard focus inside while open.
+function Modal({ children, onDismiss, className, ...labels }) {
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog.showModal();
+
+    return () => dialog.close();
+  }, []);
+
+  return (
+    <dialog
+      {...labels}
+      ref={ref}
+      className={className}
+      onCancel={(event) => {
+        event.preventDefault();
+        onDismiss();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onDismiss();
+        }
+      }}
+    >
+      {children}
+    </dialog>
+  );
+}
 
 export default function NavBar({ sidebarOpen, setSidebarOpen }) {
-  const location = useLocation();
   const navigate = useNavigate();
-
-  const userDepartment = localStorage.getItem("userDepartment");
-  const jobRole = localStorage.getItem("jobRole");
-  const userName = localStorage.getItem("name") || "User";
+  const desktop = useSyncExternalStore(subscribeToWidth, isDesktop, () => true);
+  const reduceMotion = useReducedMotion();
 
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
 
-  // Close sidebar when clicking outside on mobile
+  const navSpring = reduceMotion
+    ? { duration: 0 }
+    : { type: "spring", stiffness: 240, damping: 29, mass: 0.85 };
+
+  const userName = localStorage.getItem("name")?.trim() || "User";
+  const department = localStorage.getItem("userDepartment") || "Guest";
+  const jobRole = localStorage.getItem("jobRole");
+
+  const visibleItems = MENU.filter((item) => item.roles.includes(jobRole));
+  const drawerOpen = !desktop && sidebarOpen;
+  const modalOpen = drawerOpen || showLogoutConfirm;
+
+  // Close the mobile drawer when switching to desktop.
   useEffect(() => {
-    if (sidebarOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "auto";
+    if (desktop && sidebarOpen) {
+      setSidebarOpen(false);
     }
+  }, [desktop, sidebarOpen, setSidebarOpen]);
+
+  // Restore the page's previous scroll setting when the dialog closes.
+  useEffect(() => {
+    if (!modalOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
     return () => {
-      document.body.style.overflow = "auto";
+      document.body.style.overflow = previousOverflow;
     };
-  }, [sidebarOpen]);
+  }, [modalOpen]);
 
+  function closeDrawer() {
+    setSidebarOpen(false);
+  }
 
-  
+  function openLogoutConfirm() {
+    setLogoutError("");
+    setShowLogoutConfirm(true);
+  }
 
-  const navItems = [
-    // Dashboard - Unified View
-    
-    // Employee Management
-    {
-      icon: <User size={20} />,
-      label: "Employee",
-      path: "/employee",
-      showFor: ["Admin"],
-      badge: null,
-    },
-    // Stock Management - Finishing Goods
-    {
-      icon: <PackageCheckIcon size={20} />,
-      label: "Finishing Goods",
-      path: "/finishedGoods",
-      showFor: ["Admin", "Finishing-goods-SK"],
-      badge: null,
-    },
-    // Stock Management - Parts Inventory
-    {
-      icon: <Repeat2Icon size={20} />,
-      label: "Parts Inventory",
-      path: "/inventory",
-      showFor: ["Admin", "Component-parts-SK"],
-      badge: null,
-    },
-    // Stock Reports
-    {
-      icon: <TrendingUp size={20} />,
-      label: "Reports",
-      path: "/reports",
-      showFor: ["Admin"],
-      badge: null,
-    },
-    // Device Sync (Admin only)
-    {
-      icon: <Wifi size={20} />,
-      label: "Device Sync",
-      path: "/settings",
-      showFor: ["Admin"],
-    },
-  ];
-
-  const filteredItems = navItems.filter((item) =>
-    item.showFor.includes(jobRole)
-  );
-
-  // Get role badge color
-  const getRoleBadgeColor = () => {
-    switch (jobRole) {
-      case "Admin":
-        return "bg-red-500/20 text-red-300 border-red-500/30";
-      case "Component-parts-SK":
-        return "bg-blue-500/20 text-blue-300 border-blue-500/30";
-      case "Finishing-goods-SK":
-        return "bg-purple-500/20 text-purple-300 border-purple-500/30";
-      case "Factory-Staff":
-        return "bg-amber-500/20 text-amber-300 border-amber-500/30";
-      default:
-        return "bg-slate-500/20 text-slate-300 border-slate-500/30";
+  function closeLogoutConfirm() {
+    if (!isLoggingOut) {
+      setShowLogoutConfirm(false);
     }
-  };
+  }
+
+  async function signOut() {
+    if (isLoggingOut) return;
+
+    setIsLoggingOut(true);
+    setLogoutError("");
+
+    try {
+      await loggedOut();
+      await handleLogout(navigate);
+      setShowLogoutConfirm(false);
+      closeDrawer();
+    } catch {
+      setLogoutError("Sign-out could not be confirmed. Please try again.");
+    } finally {
+      setIsLoggingOut(false);
+    }
+  }
+
+  const panel = (
+    <div className="flex h-full min-h-0 flex-col bg-gradient-to-b from-[#122738] via-[#112b41] to-[#0d2340] text-white">
+      <header className="flex items-center justify-between border-b border-white/10 px-5 py-5">
+        <Link
+          to="/"
+          onClick={closeDrawer}
+          aria-label="Ming LED Systems home"
+          className={`rounded-xl ${focusStyle}`}
+        >
+          <BrandLogo inverse />
+        </Link>
+
+        {!desktop && (
+          <button
+            type="button"
+            onClick={closeDrawer}
+            aria-label="Close navigation"
+            className={`grid h-11 w-11 place-items-center rounded-lg hover:bg-white/10 ${focusStyle}`}
+          >
+            <X size={20} aria-hidden="true" />
+          </button>
+        )}
+      </header>
+
+      <nav
+        aria-label="Main navigation"
+        className="min-h-0 flex-1 overflow-y-auto px-3 py-6"
+      >
+        <p className="mb-3 px-3 text-[0.65rem] font-bold uppercase tracking-[0.18em] text-blue-200/80">
+          Workspace
+        </p>
+
+        <ul className="space-y-1">
+          {visibleItems.map(({ path, label, icon }) => {
+            const iconElement = createElement(icon, {
+              size: 19,
+              "aria-hidden": true,
+            });
+
+            return (
+              <li key={path}>
+                <NavLink
+                  to={path}
+                  onClick={closeDrawer}
+                  className={({ isActive }) =>
+                    `relative flex min-h-11 items-center gap-3 rounded-xl px-3 py-3
+                     text-sm font-medium transition-colors motion-reduce:transition-none
+                     ${focusStyle}
+                     ${
+                       isActive
+                         ? "text-blue-950"
+                         : "text-slate-200 hover:bg-white/10 hover:text-white"
+                     }`
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      {isActive && (
+                        <MotionDiv
+                          layoutId="activeNavIndicator"
+                          className="absolute inset-0 rounded-xl bg-gradient-to-r from-blue-50 to-blue-100 shadow-sm shadow-blue-950/10"
+                          initial={false}
+                          transition={navSpring}
+                        />
+                      )}
+
+                      <span className="relative z-10 flex w-full items-center gap-3">
+                        <MotionSpan
+                          aria-hidden="true"
+                          animate={{ scale: isActive ? 1.06 : 1 }}
+                          transition={navSpring}
+                          className="shrink-0"
+                        >
+                          {iconElement}
+                        </MotionSpan>
+                        <span className="flex-1">{label}</span>
+                        <AnimatePresence initial={false}>
+                          {isActive && (
+                            <MotionSpan
+                              key="active-chevron"
+                              initial={reduceMotion ? false : { opacity: 0, x: -7 }}
+                              animate={{ opacity: 1, x: 0 }}
+                              exit={{ opacity: 0, x: -4 }}
+                              transition={navSpring}
+                              aria-hidden="true"
+                            >
+                              <ChevronRight size={16} />
+                            </MotionSpan>
+                          )}
+                        </AnimatePresence>
+                      </span>
+                    </>
+                  )}
+                </NavLink>
+              </li>
+            );
+          })}
+        </ul>
+
+        {visibleItems.length === 0 && (
+          <p className="px-3 text-sm leading-relaxed text-slate-300">
+            No menu items are assigned to this role.
+          </p>
+        )}
+      </nav>
+
+      <footer className="border-t border-white/10 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
+          <div className="flex items-center gap-3">
+            <span
+              aria-hidden="true"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-blue-100 font-semibold text-blue-950 ring-2 ring-blue-200/20"
+            >
+              {userName.charAt(0).toUpperCase()}
+            </span>
+
+            <div className="min-w-0">
+              <p title={userName} className="truncate text-sm font-semibold">
+                {userName}
+              </p>
+              <p title={department} className="truncate text-xs text-slate-300">
+                {department}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={openLogoutConfirm}
+            className={`mt-3 flex min-h-11 w-full items-center gap-3 rounded-xl
+              px-3 text-sm text-slate-200 transition-colors hover:bg-white/10 ${focusStyle}`}
+          >
+            <LogOut size={18} aria-hidden="true" />
+            Sign out
+          </button>
+        </div>
+      </footer>
+    </div>
+  );
 
   return (
     <>
-      {/* Mobile Backdrop */}
-      {sidebarOpen && (
-        <div
-          className="fixed inset-0 bg-black/50 backdrop-blur-sm z-20 lg:hidden transition-opacity duration-300"
-          onClick={() => setSidebarOpen(false)}
-        />
+      {desktop && (
+        <aside className="sticky top-0 h-[100dvh] w-64 shrink-0 self-start">
+          {panel}
+        </aside>
       )}
 
-      {/* Sidebar */}
-      <aside
-        className={`
-          fixed lg:static h-screen inset-y-0 left-0 z-30
-          w-64 bg-gradient-to-b from-blue-900 via-blue-950 to-slate-900
-          flex flex-col shrink-0
-          transform transition-all duration-300 ease-in-out
-          shadow-2xl border-r border-white/5
-          ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}
-          lg:translate-x-0
-        `}
-      >
-        {/* Decorative gradient blob */}
-        <div className="absolute top-0 right-0 w-32 h-32 bg-blue-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-20 left-0 w-32 h-32 bg-red-500/10 rounded-full blur-3xl pointer-events-none" />
-
-        {/* Mobile Close Button */}
-        <button
-          onClick={() => setSidebarOpen(false)}
-          className="lg:hidden absolute top-4 right-4 p-2 rounded-lg text-slate-300 hover:bg-white/10 hover:text-white transition-colors z-10"
-          aria-label="Close sidebar"
+      {drawerOpen && (
+        <Modal
+          aria-label="Navigation"
+          onDismiss={closeDrawer}
+          className="fixed inset-y-0 left-0 right-auto m-0 h-[100dvh] max-h-none
+            w-72 max-w-[90vw] border-0 bg-transparent p-0 shadow-xl
+            backdrop:bg-slate-950/55"
         >
-          <X size={20} />
-        </button>
+          {panel}
+        </Modal>
+      )}
 
-        {/* Logo */}
-        <div className="px-5 pt-8 pb-6 relative">
-          <Link to="/" className="flex items-center gap-3 group">
-            <div className="flex items-end gap-0.5 transition-transform group-hover:scale-110 duration-300">
-              <div className="w-2.5 h-8 rounded-full bg-[#e8192c] shadow-lg shadow-red-500/50" />
-              <div className="w-2.5 h-6 rounded-full bg-[#f5c800] shadow-lg shadow-yellow-500/50" />
-              <div className="w-2.5 h-8 rounded-full bg-[#0011af] shadow-lg shadow-blue-500/50" />
-            </div>
-            <div>
-              <div className="text-white font-extrabold text-lg tracking-[0.15em] leading-none">
-                MING
-              </div>
-              <div className="text-[#7b9fd4] text-[0.55rem] tracking-[0.25em] mt-1 font-semibold">
-                LED SYSTEMS
-              </div>
-            </div>
-          </Link>
-        </div>
-
-        {/* User Profile Card */}
-        <div className="mx-4 mb-6 px-3 py-1 rounded-xl bg-white/5 border border-white/10 backdrop-blur-sm relative">
-          <div className="flex items-center gap-1">
-            <div className="relative flex items-center justify-center">
-              <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#e8192c] to-[#c0001f] flex items-center justify-center text-white font-bold text-sm shadow-lg">
-                {userName.charAt(0).toUpperCase()}
-              </div>
-              <span className="relative flex h-2 w-2 -left-2 top-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500" />
-              </span>
-              {/* <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-green-500 rounded-full border border-blue-950" /> */}
-            </div>
-            <div className="flex flex-row justify-between w-60 gap-2">
-              <div className="text-white font-semibold text-sm truncate">
-                {userName}
-              </div>
-              <div
-                className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border ${getRoleBadgeColor()} mt-0.5`}
-              >
-                {userDepartment || "Guest"}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Section Label */}
-        <div className="px-5 mb-2">
-          <span className="text-[10px] font-bold tracking-[0.2em] text-slate-400 uppercase">
-            Main Menu
-          </span>
-        </div>
-
-        {/* Nav Items */}
-        <nav className="flex flex-col gap-1 flex-1 px-3 overflow-y-auto custom-scrollbar">
-          {filteredItems.map((item) => {
-            const isActive = location.pathname === item.path;
-            return (
-              <Link key={item.label} to={item.path}>
-                <div
-                  className={`
-                    relative flex items-center gap-3 px-4 py-3 rounded-xl cursor-pointer
-                    transition-all duration-200 group overflow-hidden
-                    ${
-                      isActive
-                        ? "bg-gradient-to-r from-[#e8192c] to-[#c0001f] text-white font-semibold shadow-lg shadow-red-500/30"
-                        : "text-slate-200 hover:bg-white/10 hover:text-white hover:translate-x-1"
-                    }
-                  `}
-                  onClick={() => setSidebarOpen(false)}
-                >
-                  {/* Active indicator bar */}
-                  {isActive && (
-                    <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-white rounded-r-full" />
-                  )}
-
-                  <span
-                    className={`transition-all duration-200 ${
-                      isActive
-                        ? "text-white"
-                        : "text-slate-300 group-hover:text-white group-hover:scale-110"
-                    }`}
-                  >
-                    {item.icon}
-                  </span>
-                  <span className="text-sm font-medium flex-1">
-                    {item.label}
-                  </span>
-
-                  {item.badge && (
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      item.badge === "Online" 
-                        ? "bg-green-500 text-green-950"
-                        : item.badge === "Offline"
-                        ? "bg-red-500 text-red-950"
-                        : "bg-yellow-500 text-yellow-950"
-                    }`}>
-                      {item.badge}
-                    </span>
-                  )}
-
-                  {isActive && (
-                    <ChevronRight
-                      size={16}
-                      className="animate-pulse"
-                    />
-                  )}
-                </div>
-              </Link>
-            );
-          })}
-
-          {filteredItems.length === 0 && (
-            <div className="text-center text-slate-400 text-xs py-4 px-4">
-              No menu items available for your role
-            </div>
-          )}
-        </nav>
-
-        {/* Quick Actions */}
-        <div className="px-3 py-2 border-t border-white/10">
-          <div className="flex items-center justify-around gap-1">
-            <button
-              className="flex-1 flex items-center justify-center p-2.5 rounded-lg text-slate-300 hover:bg-white/10 hover:text-white transition-all duration-200 group"
-              title="Notifications"
-            >
-              <Bell
-                size={18}
-                className="group-hover:scale-110 transition-transform"
-              />
-            </button>
-            <Link to="/settings" className="flex-1">
-              <button
-                className="w-full flex items-center justify-center p-2.5 rounded-lg text-slate-300 hover:bg-white/10 hover:text-white transition-all duration-200 group"
-                title="Settings"
-              >
-                <Settings
-                  size={18}
-                  className="group-hover:rotate-90 transition-transform duration-300"
-                />
-              </button>
-            </Link>
-            <button
-              className="flex-1 flex items-center justify-center p-2.5 rounded-lg text-slate-300 hover:bg-white/10 hover:text-white transition-all duration-200 group"
-              title="Help"
-            >
-              <HelpCircle
-                size={18}
-                className="group-hover:scale-110 transition-transform"
-              />
-            </button>
-          </div>
-        </div>
-
-        {/* Logout */}
-        <div className="px-3 pb-6 pt-2 border-t border-white/10">
-          <button
-            onClick={() => setShowLogoutConfirm(true)}
-            className="w-full flex items-center gap-3 px-4 md:mb-0 mb-14 py-3 rounded-xl cursor-pointer text-slate-300 hover:text-white hover:bg-red-500/20 hover:border-red-500/30 border border-transparent transition-all duration-200 group"
-          >
-            <LogOut
-              size={20}
-              className="group-hover:translate-x-1 transition-transform"
-            />
-            <span className="text-sm font-medium">Logout</span>
-          </button>
-        </div>
-      </aside>
-
-      {/* Logout Confirmation Modal */}
       {showLogoutConfirm && (
-        <div
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fadeIn"
-          onClick={() => setShowLogoutConfirm(false)}
+        <Modal
+          aria-labelledby="ming-signout-title"
+          aria-describedby="ming-signout-description"
+          onDismiss={closeLogoutConfirm}
+          className="fixed inset-0 m-auto w-96 max-w-[calc(100vw-2rem)]
+            rounded-2xl border-0 bg-white p-0 text-slate-900 shadow-xl
+            backdrop:bg-slate-950/55"
         >
-          <div
-            className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 animate-scaleIn"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-center w-14 h-14 mx-auto mb-4 rounded-full bg-red-100">
-              <LogOut className="text-red-600" size={24} />
-            </div>
-            <h3 className="text-lg font-bold text-center text-gray-900 mb-2">
-              Confirm Logout
-            </h3>
-            <p className="text-sm text-center text-gray-600 mb-6">
-              Are you sure you want to log out? You'll need to sign in again to
-              access your account.
+          <div className="p-6">
+            <LogOut
+              size={24}
+              aria-hidden="true"
+              className="mb-4 text-red-700"
+            />
+
+            <h2 id="ming-signout-title" className="text-xl font-semibold">
+              Sign out of MING LED?
+            </h2>
+
+            <p
+              id="ming-signout-description"
+              className="mt-2 text-sm leading-6 text-slate-600"
+            >
+              Sign in again to open your workspace.
             </p>
-            <div className="flex gap-3">
+
+            {logoutError && (
+              <p role="alert" className="mt-3 text-sm text-red-700">
+                {logoutError}
+              </p>
+            )}
+
+            <div className="mt-6 grid grid-cols-2 gap-3 text-sm font-semibold">
               <button
-                onClick={() => setShowLogoutConfirm(false)}
-                className="flex-1 px-4 py-2.5 rounded-lg border border-gray-300 text-gray-700 font-medium hover:bg-gray-50 transition-colors"
+                type="button"
+                disabled={isLoggingOut}
+                onClick={closeLogoutConfirm}
+                className={`min-h-11 rounded-lg border border-slate-300
+                  hover:bg-slate-50 ${focusStyle}`}
               >
                 Cancel
               </button>
+
               <button
-                onClick={() => {handleLogout(navigate), loggedOut();}}
-                className="flex-1 px-4 py-2.5 rounded-lg bg-gradient-to-r from-red-600 to-red-700 text-white font-medium hover:from-red-700 hover:to-red-800 transition-all shadow-lg shadow-red-500/30"
+                type="button"
+                disabled={isLoggingOut}
+                onClick={signOut}
+                className={`min-h-11 rounded-lg bg-red-700 text-white
+                  hover:bg-red-800 disabled:opacity-60 ${focusStyle}`}
               >
-                Logout
+                {isLoggingOut ? "Signing out…" : "Sign out"}
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
-
-      {/* Custom Styles */}
-      <style>{`
-        .custom-scrollbar::-webkit-scrollbar {
-          width: 4px;
-        }
-        .custom-scrollbar::-webkit-scrollbar-track {
-          background: transparent;
-        }
-        .custom-scrollbar::-webkit-scrollbar-thumb {
-          background: rgba(255, 255, 255, 0.1);
-          border-radius: 10px;
-        }
-        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-          background: rgba(255, 255, 255, 0.2);
-        }
-        @keyframes fadeIn {
-          from { opacity: 0; }
-          to { opacity: 1; }
-        }
-        @keyframes scaleIn {
-          from { opacity: 0; transform: scale(0.9); }
-          to { opacity: 1; transform: scale(1); }
-        }
-        .animate-fadeIn {
-          animation: fadeIn 0.2s ease-out;
-        }
-        .animate-scaleIn {
-          animation: scaleIn 0.25s ease-out;
-        }
-      `}</style>
     </>
   );
 }

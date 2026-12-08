@@ -1,545 +1,673 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { RefreshCcw ,ArrowLeft, Search, Download, TrendingUp, TrendingDown, Package, Truck, Calendar, BarChart3, ChevronLeft, ChevronRight, Filter, X } from 'lucide-react';
-import { getFinishingGoodsHistory } from '../../api/finishingGoodsHistory';
-import { fetchLightWattsData } from '../commonFun/fetchData';
-import { fetchFinishingGoodsHistoryData } from '../commonFun/fetchData';
-import toast from 'react-hot-toast';
+import { useEffect, useMemo, useState } from "react";
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Package,
+  RefreshCcw,
+  Search,
+} from "lucide-react";
+import toast, { Toaster } from "react-hot-toast";
+import { fetchFinishingGoodsHistoryData } from "../commonFun/fetchData";
 
-const WideTableComponent = ({ setShowDeliveryHistory, showDeliveryHistory }) => {
-  const [finishingGoodsHistory, setFinishingGoodsHistory] = useState([]);
+const PAGE_SIZE = 15;
+
+const money = new Intl.NumberFormat("en-LK", {
+  style: "currency",
+  currency: "LKR",
+  currencyDisplay: "code",
+  maximumFractionDigits: 2,
+});
+
+const dateFormat = new Intl.DateTimeFormat("en-GB", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  timeZone: "Asia/Colombo",
+});
+
+const button =
+  "history-button inline-flex min-h-11 items-center justify-center gap-2 " +
+  "rounded-xl px-4 text-sm font-semibold focus-visible:outline-blue-600 " +
+  "disabled:cursor-not-allowed disabled:opacity-45";
+
+const secondaryButton =
+  `${button} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`;
+
+const primaryButton =
+  `${button} bg-gradient-to-r from-[#122738] to-[#2563eb] text-white hover:from-[#183a4d] hover:to-[#1d4ed8]`;
+
+const input =
+  "h-11 w-full rounded-xl border border-slate-300 bg-white px-3 " +
+  "text-sm text-slate-900 outline-none placeholder:text-slate-400 " +
+  "focus:border-blue-600 focus:ring-2 focus:ring-blue-100";
+
+const cell = "border-b border-slate-100 px-4 py-3";
+const heading =
+  "sticky top-0 z-10 border-b border-slate-200 bg-slate-50 px-4 py-3 " +
+  "text-left text-xs font-semibold text-slate-600";
+
+const styles = `
+  @keyframes ming-history-rise {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes ming-history-fade {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+  }
+
+  .ming-history .history-row:hover > td {
+    background-color: #f0f7fb;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ming-history .history-card {
+      animation: ming-history-rise 300ms cubic-bezier(.2,.75,.25,1) backwards;
+      animation-delay: var(--delay, 0ms);
+    }
+
+    .ming-history .history-row {
+      animation: ming-history-fade 180ms ease-out backwards;
+      animation-delay: var(--delay, 0ms);
+    }
+
+    .ming-history .history-button {
+      transition: transform 130ms ease, background-color 150ms ease;
+    }
+
+    .ming-history .history-button:enabled:active {
+      transform: scale(.97);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ming-history .animate-spin { animation: none; }
+  }
+`;
+
+function variantKey(product) {
+  // A 9W bulb and a 9W panel must have separate columns.
+  return JSON.stringify([
+    String(product.typeName ?? ""),
+    String(product.watts ?? ""),
+  ]);
+}
+
+function formatDate(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : dateFormat.format(date);
+}
+
+function numeric(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : 0;
+}
+
+function csvCell(value) {
+  if (typeof value === "number") return String(value);
+
+  let text = String(value ?? "");
+
+  // Keep spreadsheet applications from evaluating user-entered text.
+  if (/^\s*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text)) {
+    text = `'${text}`;
+  }
+
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+export default function WideTableComponent({
+  setShowDeliveryHistory,
+  showDeliveryHistory,
+}) {
+  const visible = showDeliveryHistory !== "hidden";
+
+  const [history, setHistory] = useState([]);
   const [lightWatts, setLightWatts] = useState([]);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [hoveredCol, setHoveredCol] = useState(null);
-  const [hoveredRow, setHoveredRow] = useState(null);
-  const [selectedDistributor, setSelectedDistributor] = useState('all');
-  const [selectedArithType, setSelectedArithType] = useState('sale');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage] = useState(15);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
 
+  const [movement, setMovement] = useState("sale");
+  const [distributor, setDistributor] = useState("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+
+  // Refresh when opening history so newly saved movements are included.
   useEffect(() => {
-    fetchFinishingGoodsHistoryData(setLightWatts, toast, setFinishingGoodsHistory);
-  }, []);
+    if (!visible) return;
 
-  // Get unique distributors for filter
-  const distributors = useMemo(() => {
-    const dists = ['all', ...new Set(finishingGoodsHistory.map(item => item.distributor).filter(Boolean))];
-    return dists;
-  }, [finishingGoodsHistory]);
+    let active = true;
 
-  // Filter data
-  const filteredData = useMemo(() => {
-    return finishingGoodsHistory.filter((row) => {
-      const matchesSearch = row.invoiceNumber?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                           row.distributor?.toLowerCase().includes(searchTerm.toLowerCase());
-      const matchesDistributor = selectedDistributor === 'all' || row.distributor === selectedDistributor;
-      const matchesArithType = selectedArithType === 'all' || row.arithType === selectedArithType;
-      return matchesSearch && matchesDistributor && matchesArithType;
+    async function loadHistory() {
+      setLoading(true);
+      setLoadError("");
+
+      try {
+        await fetchFinishingGoodsHistoryData(
+          (data) => {
+            if (active) setLightWatts(data);
+          },
+          toast,
+          (data) => {
+            if (active) setHistory(data);
+          }
+        );
+      } catch (error) {
+        if (active) {
+          setLoadError(
+            error?.response?.data?.message ||
+              error?.message ||
+              "Could not load movement history."
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadHistory();
+
+    return () => {
+      active = false;
+    };
+  }, [visible, refreshKey]);
+
+  const records = useMemo(() => {
+    return history.map((row) => {
+      const quantities = new Map();
+      let units = 0;
+      let value = 0;
+
+      for (const product of row.products ?? []) {
+        if (product.watts === "All watts") continue;
+
+        const key = variantKey(product);
+        const quantity = numeric(product.quantity);
+
+        quantities.set(key, (quantities.get(key) ?? 0) + quantity);
+        units += quantity;
+        value += quantity * numeric(product.price);
+      }
+
+      return {
+        id: row._id,
+        invoice: String(row.invoiceNumber ?? ""),
+        distributor: String(row.distributor ?? ""),
+        movement: row.arithType,
+        date: formatDate(row.createdAt),
+        quantities,
+        units,
+        value,
+      };
     });
-  }, [finishingGoodsHistory, searchTerm, selectedDistributor, selectedArithType]);
+  }, [history]);
 
-  // Pagination
-  const totalPages = Math.ceil(filteredData.length / itemsPerPage);
-  const paginatedData = filteredData.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+  const columns = useMemo(() => {
+    const variants = new Map();
 
-  // Get product quantity for a specific watt
-  const getProductQuantity = (row, watt) => {
-    const product = row.products?.find(p => p.watts === watt.watts && p.typeName === watt.typeName);
-    return product ? product.quantity : 0;
-  };
+    function addVariant(product) {
+      if (!product.watts || product.watts === "All watts") return;
 
-  // Get stock status color
-  const getStockStatusColor = (quantity) => {
-    if (quantity === 0) return { bg: '#fee2e2', color: '#dc2626', label: 'Out of Stock' };
-    if (quantity < 10) return { bg: '#fed7aa', color: '#ea580c', label: 'Low Stock' };
-    if (quantity < 50) return { bg: '#fef08a', color: '#ca8a04', label: 'Medium Stock' };
-    return { bg: '#dcfce7', color: '#16a34a', label: 'Good Stock' };
-  };
+      const key = variantKey(product);
+      if (!variants.has(key)) {
+        variants.set(key, {
+          key,
+          watts: product.watts,
+          typeName: product.typeName || "",
+        });
+      }
+    }
 
-  // Calculate stats
-  const stats = {
-    totalInvoices: filteredData.length,
-    totalProducts: filteredData.reduce((sum, row) => sum + (row.products?.length || 0), 0),
-    totalQuantity: filteredData.reduce((sum, row) => 
-      sum + (row.products?.reduce((s, p) => s + (p.quantity || 0), 0) || 0), 0),
-    uniqueDistributors: new Set(filteredData.map(row => row.distributor)).size
-  };
+    lightWatts.forEach(addVariant);
 
-  // Reset pagination when filters change
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchTerm, selectedDistributor, selectedArithType]);
+    // Keep older products visible even if removed from today's catalog.
+    for (const row of history) {
+      for (const product of row.products ?? []) addVariant(product);
+    }
 
-  // Export to CSV
-  const exportToCSV = () => {
-    const headers = ['Invoice Number', 'Distributor', 'Type', ...lightWatts.map(w => w.watts)];
-    const rows = filteredData.map(row => [
-      row.invoiceNumber,
+    return Array.from(variants.values());
+  }, [lightWatts, history]);
+
+  const distributors = useMemo(() => {
+    const names = records
+      .filter((row) => row.movement === "sale" && row.distributor)
+      .map((row) => row.distributor);
+
+    return [...new Set(names)].sort((a, b) => a.localeCompare(b));
+  }, [records]);
+
+  const filtered = useMemo(() => {
+    const query = search.trim().toLowerCase();
+
+    return records.filter((row) => {
+      if (row.movement !== movement) return false;
+
+      if (movement === "sale" && distributor && row.distributor !== distributor) {
+        return false;
+      }
+
+      if (!query) return true;
+
+      const searchable =
+        movement === "sale"
+          ? [row.invoice, row.distributor, row.date]
+          : [row.date];
+
+      return searchable.some((value) => value.toLowerCase().includes(query));
+    });
+  }, [records, movement, distributor, search]);
+
+  const summary = useMemo(() => {
+    return filtered.reduce(
+      (result, row) => {
+        result.units += row.units;
+        result.value += row.value;
+        return result;
+      },
+      { units: 0, value: 0 }
+    );
+  }, [filtered]);
+
+  const isSale = movement === "sale";
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const start = (currentPage - 1) * PAGE_SIZE;
+  const pageRows = filtered.slice(start, start + PAGE_SIZE);
+  const ready = !loading && !loadError;
+  const hasFilters = Boolean(search || distributor);
+
+  function changeMovement(next) {
+    setMovement(next);
+    setDistributor("");
+    setSearch("");
+    setPage(1);
+  }
+
+  function clearFilters() {
+    setDistributor("");
+    setSearch("");
+    setPage(1);
+  }
+
+  function exportCSV() {
+    if (!ready || !filtered.length) return;
+
+    const headers = [
+      "Invoice number",
+      "Distributor",
+      "Movement",
+      "Date",
+      ...columns.map((column) =>
+        [column.watts, column.typeName].filter(Boolean).join(" - ")
+      ),
+      "Total units",
+      "Total value (LKR)",
+    ];
+
+    const rows = filtered.map((row) => [
+      row.invoice,
       row.distributor,
-      row.arithType,
-      ...lightWatts.map(w => getProductQuantity(row, w))
+      row.movement,
+      row.date,
+      ...columns.map((column) => row.quantities.get(column.key) ?? 0),
+      row.units,
+      Number(row.value.toFixed(2)),
     ]);
-    
-    const csvContent = [headers, ...rows].map(row => row.join(',')).join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv' });
+
+    const csv = [headers, ...rows]
+      .map((row) => row.map(csvCell).join(","))
+      .join("\r\n");
+
+    const blob = new Blob(["\uFEFF", csv], {
+      type: "text/csv;charset=utf-8;",
+    });
+
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `delivery-history-${new Date().toISOString().split('T')[0]}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success('Export completed!');
-  };
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${movement}-history-${new Date().toISOString().slice(0, 10)}.csv`;
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  if (!visible) return null;
 
   return (
-    <div
-      className={`${showDeliveryHistory === 'hidden' ? 'hidden' : 'block'}`}
-      style={{
-        padding: '24px',
-        backgroundColor: '#f8fafc',
-        minHeight: '100vh',
-        fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-      }}
-    >
-      {/* Header Section */}
-      <div style={{ marginBottom: '24px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px', marginBottom: '20px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+    <main className="ming-history min-h-full min-w-0 bg-[#f4f8fc] p-3 text-slate-900 sm:p-5 lg:p-8">
+      <style>{styles}</style>
+      <Toaster position="top-right" />
+
+      <div className="mx-auto max-w-[1600px] space-y-5">
+        {/* Page header */}
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div>
             <button
-              onClick={() => setShowDeliveryHistory('hidden')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '10px 18px',
-                backgroundColor: '#fff',
-                border: '1px solid #e2e8f0',
-                borderRadius: '12px',
-                cursor: 'pointer',
-                fontSize: '14px',
-                fontWeight: 500,
-                color: '#475569',
-                transition: 'all 0.2s',
-                boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = '#f1f5f9';
-                e.currentTarget.style.transform = 'translateX(-2px)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = '#fff';
-                e.currentTarget.style.transform = 'translateX(0)';
-              }}
+              type="button"
+              onClick={() => setShowDeliveryHistory("hidden")}
+              className="mb-2 inline-flex min-h-9 items-center gap-1.5 rounded-md text-sm font-medium text-slate-600 hover:text-blue-800 focus-visible:outline-blue-600"
             >
-              <ArrowLeft size={18} />
-              Back
+              <ArrowLeft size={16} aria-hidden="true" />
+              Back to inventory
             </button>
-            <div>
-              <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 700, color: '#0f172a' }}>
-                Delivery History
-              </h1>
-              <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#64748b' }}>
-                Track product deliveries across all distributors
-              </p>
-            </div>
+
+            <h2 className="text-2xl font-semibold tracking-tight text-[#122738] sm:text-3xl">
+              Movement history
+            </h2>
           </div>
 
-          <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-            <div>
-              <button
-              onClick={()=>{fetchFinishingGoodsHistoryData(setLightWatts, toast, setFinishingGoodsHistory);}}
-              className='border-2 p-1 border-blue-400 rounded-xl hover:bg-blue-100'>
-                <RefreshCcw className='text-blue-500'/>
-              </button>
-            </div>
-            {/* Search Box */}
-            <div style={{ position: 'relative' }}>
-              <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
-              <input
-                type="text"
-                placeholder="Search invoice or distributor..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                style={{
-                  padding: '9px 12px 9px 38px',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: '12px',
-                  fontSize: '14px',
-                  outline: 'none',
-                  width: '260px',
-                  backgroundColor: '#fff',
-                  transition: 'all 0.2s',
-                }}
-                onFocus={(e) => e.currentTarget.style.borderColor = '#6366f1'}
-                onBlur={(e) => e.currentTarget.style.borderColor = '#e2e8f0'}
-              />
-              {searchTerm && (
-                <button
-                  onClick={() => setSearchTerm('')}
-                  style={{
-                    position: 'absolute',
-                    right: '10px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    color: '#94a3b8',
-                  }}
-                >
-                  <X size={14} />
-                </button>
-              )}
-            </div>
-
-            {/* Export Button */}
+          <div className="flex flex-wrap gap-2">
             <button
-              onClick={exportToCSV}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '9px 18px',
-                backgroundColor: '#4f46e5',
-                border: 'none',
-                borderRadius: '12px',
-                cursor: 'pointer',
-                fontSize: '14px',
-                fontWeight: 500,
-                color: '#fff',
-                transition: 'all 0.2s',
-                boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-              }}
-              onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#4338ca'}
-              onMouseLeave={(e) => e.currentTarget.style.backgroundColor = '#4f46e5'}
+              type="button"
+              className={secondaryButton}
+              disabled={loading}
+              onClick={() => setRefreshKey((key) => key + 1)}
             >
-              <Download size={16} />
+              <RefreshCcw
+                size={16}
+                aria-hidden="true"
+                className={loading ? "animate-spin" : ""}
+              />
+              {loading ? "Loading…" : "Refresh"}
+            </button>
+
+            <button
+              type="button"
+              className={primaryButton}
+              disabled={!ready || filtered.length === 0}
+              onClick={exportCSV}
+              title="Export all records matching the current filters"
+            >
+              <Download size={16} aria-hidden="true" />
               Export CSV
             </button>
           </div>
-        </div>
+        </header>
 
-        {/* Filters */}
-        <div style={{ display: 'flex', gap: '12px', marginBottom: '20px', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', backgroundColor: '#fff', padding: '4px 12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
-            <TrendingUp size={14} color="#64748b" />
-            <select
-              value={selectedArithType}
-              onChange={(e) => {
-                setSelectedArithType(e.target.value);
-                if (e.target.value === 'restock') {
-                  setSelectedDistributor('all');
-                }
-              }}
-              style={{ padding: '8px 8px', border: 'none', outline: 'none', fontSize: '13px', backgroundColor: 'transparent', cursor: 'pointer' }}
+        {/* Summary for the current filters */}
+        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+          {[
+            [isSale ? "Sale records" : "Restock records", filtered.length],
+            [isSale ? "Units delivered" : "Units received", summary.units],
+            ["Movement value", money.format(summary.value)],
+          ].map(([label, value], index) => (
+            <div
+              key={index}
+              style={{ "--delay": `${index * 45}ms` }}
+              className={`history-card min-w-0 rounded-2xl border border-slate-200
+                bg-white p-4 sm:p-5 ${index === 2 ? "col-span-2 lg:col-span-1" : ""}`}
             >
-              <option value="restock">Restock</option>
-              <option value="sale">Sale</option>
-            </select>
-          </div>
-          { selectedArithType === 'sale' && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', backgroundColor: '#fff', padding: '4px 12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
-            <Filter size={14} color="#64748b" />
-            <select
-              value={selectedDistributor}
-              onChange={(e) => setSelectedDistributor(e.target.value)}
-              style={{ padding: '8px 8px', border: 'none', outline: 'none', fontSize: '13px', backgroundColor: 'transparent', cursor: 'pointer' }}
-            >
-              {distributors.map(dist => (
-                <option key={dist} value={dist}>{dist === 'all' ? 'All Distributors' : dist}</option>
-              ))}
-            </select>
-          </div>)}
-
-
-          <div style={{ marginLeft: 'auto', fontSize: '13px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Calendar size={14} />
-            <span>Showing {paginatedData.length} of {filteredData.length} records</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Table Container 1 */}
-      <div
-       className='h-full'
-        style={{
-          backgroundColor: '#fff',
-          borderRadius: '16px',
-          border: '1px solid #e2e8f0',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-          overflow: 'hidden',
-        }}
-      >
-        <div className="overflow-x-auto relative" style={{ maxHeight: 'calc(100vh - 220px)' }}>
-  <table className="w-full min-w-max border-separate" style={{ borderSpacing: 0, fontSize: '13px' }}>
-    <thead className="sticky top-0 z-10">
-      <tr>
-        {/* Fixed Column 1: Invoice Number */}
-        <th
-          className={`${selectedArithType === 'sale' ? '' : 'hidden'} sticky left-0 z-20 bg-slate-50 px-5 py-4 text-left border-b-2 border-r-2 border-slate-200 min-w-[120px]`}
-          style={{ left: 0, top: 0 }}
-        >
-          <div className="flex items-center gap-2">
-            <svg className="w-4 h-4 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-            </svg>
-            <span className="font-bold text-xs uppercase tracking-wide text-slate-700">Invoice #</span>
-          </div>
-        </th>
-        
-        {/* Fixed Column 2: Distributor */}
-        <th
-          className={`${selectedArithType === 'sale' ? '' : 'hidden'} sticky bg-slate-50 px-5 py-4 text-left border-b-2 border-r-2 border-slate-200 min-w-[140px]`}
-          style={{ left: '120px', top: 0, zIndex: 19 }}
-        >
-          <div className="flex items-center gap-2">
-            <svg className="w-4 h-4 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-            </svg>
-            <span className="font-bold text-xs uppercase tracking-wide text-slate-700">Distributor</span>
-          </div>
-        </th>
-        
-        {/* Fixed Column 3: Date */}
-        <th
-          className="sticky bg-slate-50 px-5 py-4 text-left border-b-2 border-r-2 border-slate-200 min-w-[120px]"
-          style={{ left: selectedArithType === 'sale' ? '260px' : '0px', top: 0, zIndex: 18 }}
-        >
-          <div className="flex items-center gap-2">
-            <svg className="w-4 h-4 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-            </svg>
-            <span className="font-bold text-xs uppercase tracking-wide text-slate-700">Date</span>
-          </div>
-        </th>
-        
-        {/* Dynamic Watt Columns */}
-        {lightWatts.map((watts, idx) => (
-          <th 
-            key={idx}
-            onMouseEnter={() => setHoveredCol(idx)}
-            onMouseLeave={() => setHoveredCol(null)}
-            className={`
-              ${watts.watts === 'All watts' ? 'hidden' : ''}
-              sticky top-0 z-10 px-3 py-4 text-center border-b-2 border-slate-200 min-w-[100px] transition-all duration-200
-              ${hoveredCol === idx ? 'bg-indigo-50' : 'bg-slate-50'}
-              hover:bg-indigo-50 cursor-pointer
-            `}
-          >
-            <div className="flex flex-col items-center gap-1">
-              <span className="bg-gradient-to-r from-indigo-600 to-indigo-700 bg-clip-text text-transparent font-black text-base">
-                {watts.watts}
-              </span>
-              <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider">
-                {watts.typeName}
-              </span>
+              <dt className="text-xs font-semibold text-slate-600">{label}</dt>
+              <dd className="mt-2 break-words text-xl font-semibold tracking-tight text-[#122738] tabular-nums sm:text-2xl">
+                {ready ? value : "—"}
+              </dd>
             </div>
-          </th>
-        ))}
-        
-        {/* Total Value Column */}
-        <th className="sticky top-0 z-10 bg-indigo-100 px-3 py-4 text-center border-b-2 border-indigo-200 min-w-[120px]">
-          <div className="flex flex-col items-center gap-1">
-            <span className="font-black text-base text-indigo-700">Total Value</span>
-            <span className="text-[10px] font-medium text-indigo-500 uppercase tracking-wider">(LKR)</span>
-          </div>
-        </th>
-      </tr>
-    </thead>
-    
-    <tbody>
-      {paginatedData.map((row, rowIndex) => {
-        const isEven = rowIndex % 2 === 0;
-        const rowTotal = row.products?.reduce((sum, p) => sum + (p.quantity * p.price), 0) || 0;
-        
-        return (
-          <tr
-            key={row._id || rowIndex}
-            onMouseEnter={() => setHoveredRow(rowIndex)}
-            onMouseLeave={() => setHoveredRow(null)}
-            className={`group transition-colors duration-200 ${hoveredRow === rowIndex ? 'bg-slate-50' : isEven ? 'bg-white' : 'bg-slate-50/30'}`}
-          >
-            {/* Invoice Number Cell */}
-            <td
-              className={`${selectedArithType === 'sale' ? '' : 'hidden'} sticky left-0 z-10 px-5 py-4 border-b border-r-2 border-slate-200 bg-inherit`}
-            >
-              <div className="flex items-center gap-2">
-                <div className="w-1.5 h-1.5 rounded-full bg-indigo-500"></div>
-                <div className="font-mono text-sm font-semibold text-slate-700">#{row.invoiceNumber}</div>
+          ))}
+        </dl>
+
+        <section
+          aria-label="Movement records"
+          aria-busy={loading}
+          className="overflow-hidden rounded-2xl border border-slate-200 bg-white"
+        >
+          {/* Filter bar */}
+          <div className="flex flex-wrap items-end gap-3 border-b border-slate-200 p-4">
+            <div>
+              <span className="mb-1.5 block text-xs font-semibold text-slate-600">
+                Movement
+              </span>
+              <div
+                role="group"
+                aria-label="Movement type"
+                className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1"
+              >
+                {[
+                  ["sale", "Sales"],
+                  ["restock", "Restocks"],
+                ].map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={movement === value}
+                    onClick={() => {
+                      if (movement !== value) changeMovement(value);
+                    }}
+                    className={`history-button min-h-9 rounded-lg px-4 text-sm font-semibold
+                      focus-visible:outline-blue-600 ${
+                        movement === value
+                          ? "bg-gradient-to-r from-[#122738] to-[#2563eb] text-white"
+                          : "text-slate-600 hover:bg-slate-200"
+                      }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
-            </td>
-            
-            {/* Distributor Cell */}
-            <td
-              className={`${selectedArithType === 'sale' ? '' : 'hidden'} sticky px-5 py-4 border-b border-r-2 border-slate-200 bg-inherit`}
-              style={{ left: '120px', zIndex: 9 }}
-            >
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 rounded-full text-xs font-medium text-slate-700">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                {row.distributor}
+            </div>
+
+            <label className="min-w-0 basis-full sm:min-w-48 sm:flex-1">
+              <span className="mb-1.5 block text-xs font-semibold text-slate-600">
+                Search records
               </span>
-            </td>
-            
-            {/* Date Cell */}
-            <td
-              className="sticky px-5 py-4 border-b border-r-2 border-slate-200 bg-inherit"
-              style={{ left: selectedArithType === 'sale' ? '260px' : '0px', zIndex: 9 }}
-            >
-              <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
-                <svg className="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                </svg>
-                {new Date(row.createdAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}
+              <span className="relative block">
+                <Search
+                  size={16}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                />
+                <input
+                  type="search"
+                  value={search}
+                  placeholder={isSale ? "Invoice, distributor, or date" : "Search by date"}
+                  className={`${input} pl-10`}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setPage(1);
+                  }}
+                />
               </span>
-            </td>
-            
-            {/* Quantity Cells */}
-            {lightWatts.map((watts, idx) => {
-              const product = row.products?.find(p => p.watts === watts.watts && p.typeName === watts.typeName);
-              const quantity = product?.quantity || 0;
-              const getStockStatusColor = (qty) => {
-                if (qty === 0) return { bg: '#fee2e2', color: '#dc2626' };
-                if (qty < 10) return { bg: '#fed7aa', color: '#ea580c' };
-                if (qty < 50) return { bg: '#fef08a', color: '#ca8a04' };
-                return { bg: '#dcfce7', color: '#16a34a' };
-              };
-              const status = getStockStatusColor(quantity);
-              
-              return (
-                <td
-                  key={idx}
-                  onMouseEnter={() => setHoveredCol(idx)}
-                  onMouseLeave={() => setHoveredCol(null)}
-                  className={`
-                    ${watts.watts === 'All watts' ? 'hidden' : ''}
-                    px-3 py-4 text-center border-b border-slate-200 transition-all duration-200
-                    ${hoveredCol === idx ? 'bg-amber-50' : 'bg-inherit'}
-                    hover:bg-indigo-50/30 cursor-pointer
-                  `}
-                >
-                  {quantity > 0 ? (
-                    <div className="inline-flex flex-col items-center gap-1">
-                      <span
-                        className="inline-flex items-center justify-center min-w-[48px] px-3 py-1.5 rounded-full font-bold text-sm shadow-sm transition-transform hover:scale-105"
-                        style={{ backgroundColor: status.bg, color: status.color }}
-                      >
-                        {quantity}
-                      </span>
-                      <span className="text-[10px] text-slate-400">units</span>
-                    </div>
-                  ) : (
-                    <div className="inline-flex flex-col items-center gap-1">
-                      <span className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-slate-50 text-slate-300">
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 12H4" />
-                        </svg>
-                      </span>
-                    </div>
-                  )}
-                </td>
-              );
-            })}
-            
-            {/* Total Value Cell */}
-            <td className="px-3 py-4 text-center border-b border-slate-200 bg-indigo-50/30 font-bold">
-              <div className="inline-flex flex-col items-center gap-1">
-                <span className="inline-flex items-center justify-center px-3 py-1.5 rounded-full font-bold text-sm bg-indigo-100 text-indigo-700">
-                  LKR {rowTotal.toLocaleString()}
+            </label>
+
+            {isSale && (
+              <label className="w-full sm:w-48">
+                <span className="mb-1.5 block text-xs font-semibold text-slate-600">
+                  Distributor
                 </span>
-                <span className="text-[10px] text-indigo-400">total value</span>
-              </div>
-            </td>
-          </tr>
-        );
-      })}
-      {/* No Data Row */}
-      {filteredData.length === 0 && (
-        <tr>
-          <td colSpan={lightWatts.length + 4} className="px-5 py-20 text-center">
-            <div className="flex flex-col items-center justify-center gap-4">
-              <div className="w-20 h-20 rounded-full bg-slate-100 flex items-center justify-center">
-                <svg className="w-10 h-10 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
-                </svg>
-              </div>
-              <div className="text-center">
-                <div className="text-lg font-semibold text-slate-600 mb-1">No delivery records found</div>
-                <div className="text-sm text-slate-400">Try adjusting your search or filters to see results</div>
-              </div>
-            </div>
-          </td>
-        </tr>
-      )}
-    </tbody>
-  </table>
-</div>
-
-        {/* Pagination */}
-        {totalPages > 1 && (
-          <div style={{
-            padding: '16px 20px',
-            borderTop: '1px solid #e2e8f0',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            backgroundColor: '#f8fafc',
-          }}>
-            <div style={{ fontSize: '13px', color: '#64748b' }}>
-              Page {currentPage} of {totalPages}
-            </div>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <button
-                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
-                style={{
-                  padding: '8px 12px',
-                  borderRadius: '10px',
-                  border: '1px solid #e2e8f0',
-                  backgroundColor: '#fff',
-                  cursor: currentPage === 1 ? 'not-allowed' : 'pointer',
-                  opacity: currentPage === 1 ? 0.5 : 1,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  fontSize: '13px',
-                }}
-              >
-                <ChevronLeft size={16} /> Previous
-              </button>
-              <button
-                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                disabled={currentPage === totalPages}
-                style={{
-                  padding: '8px 12px',
-                  borderRadius: '10px',
-                  border: '1px solid #e2e8f0',
-                  backgroundColor: '#fff',
-                  cursor: currentPage === totalPages ? 'not-allowed' : 'pointer',
-                  opacity: currentPage === totalPages ? 0.5 : 1,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  fontSize: '13px',
-                }}
-              >
-                Next <ChevronRight size={16} />
-              </button>
-            </div>
+                <select
+                  value={distributor}
+                  className={input}
+                  onChange={(event) => {
+                    setDistributor(event.target.value);
+                    setPage(1);
+                  }}
+                >
+                  <option value="">All distributors</option>
+                  {distributors.map((name) => (
+                    <option key={name} value={name}>{name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
-        )}
+
+          {loading ? (
+            <p role="status" className="py-14 text-center text-sm text-slate-600">
+              Loading movement records…
+            </p>
+          ) : loadError ? (
+            <div role="alert" className="space-y-3 p-8 text-center">
+              <p className="text-sm text-rose-700">{loadError}</p>
+              <button
+                type="button"
+                className={secondaryButton}
+                onClick={() => setRefreshKey((key) => key + 1)}
+              >
+                Try again
+              </button>
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="p-10 text-center">
+              <Package className="mx-auto mb-3 text-slate-400" size={28} aria-hidden="true" />
+              <p className="font-semibold text-[#122738]">
+                No {isSale ? "sale" : "restock"} records found
+              </p>
+              {hasFilters && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="mt-2 rounded text-sm font-semibold text-blue-700 underline"
+                >
+                  Clear filters
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              {/* The first column stays visible while the watt columns scroll. */}
+              <div
+                role="region"
+                aria-label="Movement table, scroll to view more product columns"
+                tabIndex={0}
+                className="max-h-[65dvh] overflow-auto focus-visible:outline-blue-600"
+              >
+                <table className="w-full min-w-max border-separate border-spacing-0 text-sm">
+                  <caption className="sr-only">
+                    {isSale ? "Sale" : "Restock"} quantities by wattage and product type
+                  </caption>
+
+                  <thead>
+                    <tr>
+                      <th scope="col" className={`${heading} left-0 z-20 border-r`}>
+                        {isSale ? "Invoice number" : "Date"}
+                      </th>
+
+                      {isSale && (
+                        <>
+                          <th scope="col" className={heading}>Distributor</th>
+                          <th scope="col" className={heading}>Date</th>
+                        </>
+                      )}
+
+                      {columns.map((column) => (
+                        <th
+                          key={column.key}
+                          scope="col"
+                          className={`${heading} min-w-24 text-center`}
+                        >
+                          <span className="block text-sm font-bold text-[#122738]">
+                            {column.watts}
+                          </span>
+                          <span className="mt-0.5 block font-normal text-slate-500">
+                            {column.typeName}
+                          </span>
+                        </th>
+                      ))}
+
+                      <th scope="col" className={`${heading} text-right`}>
+                        Total value (LKR)
+                      </th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {pageRows.map((row, index) => (
+                      <tr
+                        key={row.id ?? `${row.movement}-${start + index}`}
+                        className="history-row"
+                        style={{ "--delay": `${Math.min(index, 5) * 15}ms` }}
+                      >
+                        <td className={`${cell} sticky left-0 z-[1] whitespace-nowrap border-r border-slate-200 bg-white font-semibold text-[#122738]`}>
+                          {isSale ? row.invoice || "—" : row.date || "—"}
+                        </td>
+
+                        {isSale && (
+                          <>
+                            <td className={`${cell} whitespace-nowrap text-slate-700`}>
+                              {row.distributor || "—"}
+                            </td>
+                            <td className={`${cell} whitespace-nowrap text-slate-600`}>
+                              {row.date || "—"}
+                            </td>
+                          </>
+                        )}
+
+                        {columns.map((column) => {
+                          const quantity = row.quantities.get(column.key) ?? 0;
+
+                          return (
+                            <td key={column.key} className={`${cell} text-center tabular-nums`}>
+                              {quantity !== 0 ? (
+                                <span
+                                  className={`inline-block min-w-9 rounded-lg px-2 py-1
+                                    text-xs font-semibold ${
+                                      isSale
+                                        ? "bg-blue-50 text-blue-800"
+                                        : "bg-emerald-50 text-emerald-800"
+                                    }`}
+                                >
+                                  {quantity}
+                                </span>
+                              ) : (
+                                <>
+                                  <span aria-hidden="true" className="text-slate-300">—</span>
+                                  <span className="sr-only">0</span>
+                                </>
+                              )}
+                            </td>
+                          );
+                        })}
+
+                        <td className={`${cell} whitespace-nowrap text-right font-semibold text-[#122738] tabular-nums`}>
+                          {money.format(row.value)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3">
+                <p className="text-xs text-slate-600">
+                  {start + 1}–{start + pageRows.length} of {filtered.length} records
+                </p>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    aria-label="Previous page"
+                    disabled={currentPage === 1}
+                    onClick={() => setPage(currentPage - 1)}
+                  >
+                    <ChevronLeft size={16} aria-hidden="true" />
+                  </button>
+
+                  <span className="text-xs font-medium text-slate-600">
+                    Page {currentPage} of {totalPages}
+                  </span>
+
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    aria-label="Next page"
+                    disabled={currentPage === totalPages}
+                    onClick={() => setPage(currentPage + 1)}
+                  >
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </button>
+                </div>
+              </footer>
+            </>
+          )}
+        </section>
       </div>
-    </div>
+    </main>
   );
-};
-
-// Helper component for file text icon
-const FileText = ({ size }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-    <polyline points="14 2 14 8 20 8" />
-    <line x1="16" y1="13" x2="8" y2="13" />
-    <line x1="16" y1="17" x2="8" y2="17" />
-    <polyline points="10 9 9 9 8 9" />
-  </svg>
-);
-
-export default WideTableComponent;
+}

@@ -22,15 +22,15 @@ export default function Dashboard() {
     }
   })
   
-  useEffect(() => {
-    checkUserAuthentication(navigate, toast);
-  },[])
+  // useEffect(() => {
+  //   checkUserAuthentication(navigate, toast);
+  // },[])
   return<>
-      <div className="flex sm:h-screen overflow-hidden bg-[#e0edfa] font-sans relative">
+      <div className="fixed flex h-dvh min-h-0 w-full overflow-hidden bg-[#f4f8fc] font-sans">
         <NavBar sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} />
-          <div className="flex-1 flex flex-col min-w-0">
+          <div className="flex min-w-0 flex-1 flex-col">
               <TopBar setSidebarOpen={setSidebarOpen} />
-              <div className="h-full overflow-y-scroll">
+              <div className="min-h-0 flex-1 overflow-y-auto">
                 <WideTableComponent showDeliveryHistory={showDeliveryHistory} setShowDeliveryHistory={setShowDeliveryHistory}/>
                 <FinishingGoods showDeliveryHistory={showDeliveryHistory} setShowDeliveryHistory={setShowDeliveryHistory}/>
               </div>

@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.mjs",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test",
     "s-dev": "nodemon ./src/index.mjs",
     "start": "node ./src/index.mjs"
   },
@@ -35,6 +35,7 @@
     "passport-local": "^1.0.0",
     "react-datepicker": "^9.1.0",
     "redis": "^6.2.1",
+    "resend": "^6.42.0",
     "socket.io": "^4.8.3",
     "socket.io-client": "^4.8.3",
     "twilio": "^6.0.2",

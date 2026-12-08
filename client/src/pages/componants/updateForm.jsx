@@ -1,103 +1,136 @@
-import { useState } from "react"
-import toast from "react-hot-toast"
-import { updateLightWatts } from "../../api/lightAPI"
-import { Loader } from 'lucide-react';
+import { useState } from "react";
+import { LoaderCircle } from "lucide-react";
+import toast from "react-hot-toast";
+
+import { updateLightWatts } from "../../api/lightAPI";
 import { createPartsHistory } from "../../api/partsHistory";
 
-export default function UpdateForm({getWatt ,setShowUpdateForm, selectedWattsId, arithType, selectedType, selectedWatts, fetchData}) {
+const fieldClass =
+  "min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 " +
+  "text-sm text-slate-900 outline-none placeholder:text-slate-400 " +
+  "focus:border-blue-600 focus:ring-2 focus:ring-blue-100";
 
-    const [updateForm, setUpdateForm] = useState({})
-    const [loading, setLoading] = useState(false)
+const buttonClass =
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 " +
+  "text-sm font-semibold transition-all duration-200 " +
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 " +
+  "focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50 " +
+  "motion-reduce:transition-none";
 
-    const selectWatt = selectedWatts.find(watts =>watts.watts === getWatt )
+const primaryButton =
+  `${buttonClass} bg-gradient-to-r from-[#122738] to-blue-600 text-white ` +
+  "shadow-md shadow-blue-900/15 hover:-translate-y-0.5 hover:shadow-lg " +
+  "hover:shadow-blue-900/20 active:translate-y-0 motion-reduce:transform-none";
 
-    const handleChange = (e) => {
-        const { name, value } = e.target
-        setUpdateForm(prev => ({ ...prev, [name]: value }))
+const secondaryButton =
+  `${buttonClass} border border-slate-200 bg-white text-slate-700 ` +
+  "hover:border-blue-200 hover:bg-blue-50/60";
+
+export default function UpdateForm({
+  getWatt,
+  setShowUpdateForm,
+  selectedWattsId,
+  arithType,
+  selectedType,
+  selectedWatts,
+  fetchData,
+}) {
+  const [updateForm, setUpdateForm] = useState({});
+  const [loading, setLoading] = useState(false);
+
+  const selectWatt = selectedWatts.find((watts) => watts.watts === getWatt);
+
+  const handleChange = (event) => {
+    const { name, value } = event.target;
+    setUpdateForm((previous) => ({ ...previous, [name]: value }));
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setLoading(true);
+
+    if (!updateForm || Object.keys(updateForm).length === 0) {
+      toast.error("Please fill in all fields");
+      setLoading(false);
+      return;
     }
 
-    const handleSubmit = async() => {
-      setLoading(true)
-      if(!updateForm || Object.keys(updateForm).length === 0) {
-          toast.error("Please fill in all fields")
-          setLoading(false)
-          return
-      }
-        try{
-            const response = await updateLightWatts({
-                id: selectedWattsId,
-                typeName: selectedType.typeName,
-                parts: updateForm,
-                arithType: arithType
-            })
-            const partsHistoryResponse = await createPartsHistory(response.data);
-            console.log(partsHistoryResponse.data)
-            fetchData()
-            toast.success(response.data.message)
-            // setShowUpdateForm(false)
-        }
-        catch(err){
-          const errorMessage = err?.response?.data?.message;
-          toast.error(errorMessage)
-        }
-        finally{
-            setLoading(false)
-            setShowUpdateForm(false)
-        }
+    try {
+      const response = await updateLightWatts({
+        id: selectedWattsId,
+        typeName: selectedType.typeName,
+        parts: updateForm,
+        arithType,
+      });
+      const partsHistoryResponse = await createPartsHistory(response.data);
+      console.log(partsHistoryResponse.data);
+      fetchData();
+      toast.success(response.data.message);
+    } catch (error) {
+      const errorMessage = error?.response?.data?.message;
+      toast.error(errorMessage);
+    } finally {
+      setLoading(false);
+      setShowUpdateForm(false);
     }
+  };
 
-    return <>
-    <div className={`relative sm:w-120 bg-blue-950 backdrop-blur-xl border border-white/8 rounded-3xl p-7 shadow-[0_32px_80px_rgba(0,0,0,0.4)] duration-300 transition-transform`}>
-
-        {/* Logo */}
-        <div className="flex items-center gap-4 mb-3">
-          <div className="flex items-end gap-1">
-            <div className="w-2.5 h-8 rounded-full bg-[#e8192c]" />
-            <div className="w-2.5 h-6 rounded-full bg-[#f5c800]" />
-            <div className="w-2.5 h-8 rounded-full bg-[#7b9fd4]" />
-          </div>
-          <div>
-            <div className="text-2xl font-extrabold text-white tracking-[0.2em] leading-none">MING</div>
-            <div className="text-[0.6rem] text-[#7b9fd4] tracking-[0.3em] mt-0.5">WORTH SPENDING</div>
-          </div>
-          <div className="text-right">
-            <h2 className="text-2xl font-extrabold text-white leading-none">{arithType === 'add' ? 'Add' : 'Subtract'} Parts</h2>
-            <p className="text-[0.6rem] text-[#7b9fd4] tracking-[0.3em] mt-0.5">{arithType === 'add' ? 'Add' : 'Subtract'} the watts type and its parts</p>
-          </div>
-        </div>
-        {/* Form */}
-        <div className="flex flex-col gap-4">
-            <div className="grid grid-cols-2 gap-4">
-                {selectWatt.parts.map((part, index) => (
-                  <div key={index} className="flex flex-col gap-1.5">
-                        <label className="text-xs text-[#7b9fd4] font-semibold uppercase tracking-wide">{part.partsName}</label>
-                        <input
-                        className="bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm outline-none placeholder:text-white/30 focus:border-[#7b9fd4] transition-colors"
-                        type="number"
-                        placeholder={part.quantity}
-                        name={part.partsName}
-                        value={updateForm[part.partsName] || ""}
-                        onChange={handleChange}
-                        />
-                    </div>
-                ))}
-            </div>
-
-          {/* Submit */}
-          <div className="flex justify-evenly gap-4">
-            <button onClick={()=>{handleSubmit()}}
-              className="mt-2 w-full py-3.5 rounded-xl text-white font-bold text-base cursor-pointer border-none bg-linear-to-r from-[#e8192c] to-[#c0001f] shadow-[0_8px_24px_rgba(232,25,44,0.3)] hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {loading ? <Loader className="animate-spin mx-auto" /> : 'Update Parts →'}
-            </button>
-
-            <button onClick={()=>setShowUpdateForm(false)}
-              className="mt-2 w-full py-3.5 rounded-xl text-[#7b9fd4] font-semibold text-sm cursor-pointer border border-white/10 bg-transparent hover:bg-white/5 transition-colors"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
+  return (
+    <form
+      onSubmit={handleSubmit}
+      aria-busy={loading}
+      className="space-y-5 p-4 sm:p-6"
+    >
+      <div className="rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50/80 to-white p-4">
+        <p className="text-sm font-semibold text-[#122738]">
+          {arithType === "add" ? "Add components" : "Remove components"}
+        </p>
+        <p className="mt-1 text-sm leading-5 text-slate-600">
+          Enter the quantity for each part in this stock movement.
+        </p>
       </div>
-    </>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {selectWatt.parts.map((part, index) => (
+          <label key={index} htmlFor={`update-part-${index}`} className="block min-w-0">
+            <span className="mb-1.5 flex items-center justify-between gap-2 text-sm font-medium text-slate-700">
+              <span className="min-w-0 truncate">{part.partsName}</span>
+              <span className="shrink-0 text-xs font-normal text-slate-500">
+                Per unit: {part.quantity}
+              </span>
+            </span>
+            <input
+              id={`update-part-${index}`}
+              className={fieldClass}
+              type="number"
+              placeholder={String(part.quantity)}
+              name={part.partsName}
+              value={updateForm[part.partsName] || ""}
+              onChange={handleChange}
+            />
+          </label>
+        ))}
+      </div>
+
+      <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
+        <button
+          type="button"
+          onClick={() => setShowUpdateForm(false)}
+          className={secondaryButton}
+        >
+          Cancel
+        </button>
+        <button type="submit" disabled={loading} className={primaryButton}>
+          {loading ? (
+            <>
+              <LoaderCircle size={17} className="animate-spin" aria-hidden="true" />
+              Updating…
+            </>
+          ) : (
+            "Update parts"
+          )}
+        </button>
+      </div>
+    </form>
+  );
 }

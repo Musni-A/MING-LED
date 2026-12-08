@@ -3,6 +3,7 @@ import { getUser } from "../api/userAPI";
 import { Link, useNavigate } from "react-router-dom";
 import toast, { Toaster } from "react-hot-toast";
 import { LoaderIcon } from "lucide-react";
+import BrandLogo from "./brandLogo";
 
 function LoginPage() {
   const navigate = useNavigate();
@@ -61,36 +62,30 @@ function LoginPage() {
       }
     } catch (err) {
       setLogin(false);
-      toast.error(err.response?.data?.Message || "Login failed. Please try again.");
+      toast.error(
+        err.response?.data?.message ||
+        err.response?.data?.Message ||
+        "Login failed. Please try again."
+      );
     }
   };
   
   return (
     <>
       <div><Toaster/></div>
-      <div className="min-h-screen bg-gradient-to-br from-white via-blue-200 to-blue-300 flex items-center justify-center px-4 py-8 font-sans relative overflow-hidden">
+      <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-[#f4f8fc] via-blue-50 to-blue-100 px-4 py-8 font-sans">
 
         {/* Background gradient circles */}
         <div className="absolute w-96 h-96 rounded-full -top-32 -right-32 pointer-events-none"
-          style={{background:"radial-gradient(circle, rgba(232,25,44,0.08) 0%, transparent 70%)"}} />
+          style={{background:"radial-gradient(circle, rgba(37,99,235,0.09) 0%, transparent 70%)"}} />
         <div className="absolute w-80 h-80 rounded-full -bottom-32 -left-32 pointer-events-none"
-          style={{background:"radial-gradient(circle, rgba(245,200,0,0.06) 0%, transparent 70%)"}} />
+          style={{background:"radial-gradient(circle, rgba(59,130,246,0.06) 0%, transparent 70%)"}} />
 
         {/* Card */}
-        <div className="relative z-10 w-full max-w-md bg-gradient-to-br from-slate-50 to-blue-50 backdrop-blur-xl border border-white/50 rounded-2xl p-8 shadow-2xl">
+        <div className="relative z-10 w-full max-w-md rounded-3xl border border-white/80 bg-white/90 p-8 shadow-2xl shadow-blue-950/10 backdrop-blur-xl">
 
           {/* Logo */}
-          <div className="flex items-center justify-center gap-4 mb-8">
-            <div className="flex items-end gap-1">
-              <div className="w-2.5 h-9 rounded-full bg-[#e8192c]" />
-              <div className="w-2.5 h-6 rounded-full bg-[#f5c800]" />
-              <div className="w-2.5 h-9 rounded-full bg-[#0f4494]" />
-            </div>
-            <div>
-              <div className="text-2xl font-extrabold text-slate-900 tracking-[0.15em] leading-none">MING</div>
-              <div className="text-[0.6rem] text-slate-500 tracking-[0.25em] mt-0.5 font-semibold">WORTH SPENDING</div>
-            </div>
-          </div>
+          <BrandLogo className="mb-8 justify-center" />
           
           <div className="flex flex-col items-center mb-6">
             <h2 className="text-2xl font-bold text-slate-800">Welcome Back</h2>
@@ -101,16 +96,20 @@ function LoginPage() {
 
             <form onSubmit={handleSubmit}>
               <div className="flex flex-col gap-4">
-                {/* Username */}
+                {/* Username or verified email */}
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-sm text-slate-700 font-semibold">Username</label>
-                  <input 
-                    name="username" 
-                    value={form.username} 
-                    onChange={handleChange} 
-                    type="text" 
-                    placeholder="Enter your username"
-                    className="bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-slate-900 text-sm outline-none w-full placeholder:text-slate-400 focus:border-[#e8192c] focus:ring-2 focus:ring-red-100 transition-all" 
+                  <label className="text-sm text-slate-700 font-semibold">
+                    Username or verified email
+                  </label>
+                  <input
+                    required
+                    name="username"
+                    value={form.username}
+                    onChange={handleChange}
+                    type="text"
+                    autoComplete="username"
+                    placeholder="Enter your username or verified email"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none placeholder:text-slate-400 transition-colors focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
                   />
                 </div>
 
@@ -123,7 +122,7 @@ function LoginPage() {
                     onChange={handleChange} 
                     type="password" 
                     placeholder="Enter your password"
-                    className="bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-slate-900 text-sm outline-none w-full placeholder:text-slate-400 focus:border-[#e8192c] focus:ring-2 focus:ring-red-100 transition-all" 
+                    className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none placeholder:text-slate-400 transition-colors focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
                   />
                 </div>
 
@@ -131,7 +130,7 @@ function LoginPage() {
                 <button 
                   type="submit"
                   disabled={login}
-                  className={`flex justify-center disabled:opacity-50 disabled:cursor-not-allowed items-center mt-2 w-full py-3 rounded-lg text-white font-bold text-base cursor-pointer border-none bg-gradient-to-r from-[#e8192c] to-[#c0001f] shadow-lg shadow-red-500/30 hover:shadow-xl hover:shadow-red-500/40 hover:scale-105 active:scale-95 transition-all`}
+                  className="mt-2 flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#122738] to-blue-600 py-3 text-base font-bold text-white shadow-lg shadow-blue-900/20 transition-all duration-300 ease-out hover:-translate-y-0.5 hover:shadow-xl hover:shadow-blue-900/25 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transform-none motion-reduce:transition-none"
                 >
                   { !login ? "Login →" : <LoaderIcon className="animate-spin" size={20} /> }
                 </button>
