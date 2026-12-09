@@ -12,6 +12,7 @@ import lightTypeRouter from './routes/lightType.mjs';
 import lightWattsRouter from './routes/light.mjs';
 import finishingGoodsHistoryRouter from './routes/finishingGoodsHistory.mjs';
 import PartsHistoryRouter from './routes/PartsHistory.mjs';
+import attendanceRouter from './routes/attendance.mjs';
 
 const app = express();
 
@@ -90,6 +91,7 @@ app.use('/api', lightTypeRouter);
 app.use('/api', lightWattsRouter);
 app.use('/api', finishingGoodsHistoryRouter);
 app.use('/api', PartsHistoryRouter);
+app.use('/api', attendanceRouter);
 
 // 6. Listen
 app.listen(process.env.PORT || 5000, () => {

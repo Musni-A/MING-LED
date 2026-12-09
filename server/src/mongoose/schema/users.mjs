@@ -49,6 +49,10 @@ const usersSchema = new mongoose.Schema({
         type: String,
         required: true
     },
+    deviceUserId: {
+        type: String,
+        trim: true
+    },
     imageUrl: {
         type: String,
         default: null,

@@ -117,6 +117,14 @@ const userValidation = [
     body('age').isInt({ min: 16 }).withMessage('Invalid age'),
     body('address').notEmpty().withMessage('Invalid address'),
     body('phoneNumber').notEmpty().withMessage('Invalid Phone Number'),
+    body('deviceUserId')
+        .optional({ values: 'falsy' })
+        .isString()
+        .withMessage('ZKTeco user ID must be text')
+        .bail()
+        .trim()
+        .isLength({ max: 32 })
+        .withMessage('ZKTeco user ID must be 32 characters or fewer'),
     body('password').notEmpty().withMessage('Invalid password'),
     body('department').notEmpty().withMessage('Invalid department'),
     body('jobRole').default("Not yet assign job role"),
@@ -766,6 +774,7 @@ router.patch('/users/:id', isAuthenticated, async (req, res) => {
                 "address",
                 "department",
                 "jobRole",
+                "deviceUserId",
             ];
             if (!user.emailVerifiedAt) allowedFields.push("username");
             const profileUpdates = Object.fromEntries(

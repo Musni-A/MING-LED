@@ -14,6 +14,7 @@ import {
   Repeat2Icon,
   TrendingUp,
   User,
+  UserCheck,
   Wifi,
   X,
 } from "lucide-react";
@@ -40,6 +41,12 @@ const MENU = [
     path: "/inventory",
     icon: Repeat2Icon,
     roles: ["Admin", "Component-parts-SK"],
+  },
+  {
+    label: "Attendance",
+    path: "/attendance",
+    icon: UserCheck,
+    roles: ["Admin"],
   },
   {
     label: "Reports",

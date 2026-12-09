@@ -9,6 +9,7 @@ export const API = axios.create({ baseURL, withCredentials: true });
 export const createUser = (data) => API.post('/register', data);
 export const getUser = (data) => API.post('/login', data);
 export const getAllUsers = () => API.get('/users')
+export const getAttendance = (date) => API.get('/attendance', { params: { date } })
 export const deleteUser = (id) => API.delete(`/users/${id}`)
 export const findUser = (id) => API.get(`/users/${id}`)
 export const updateUser = (id, data, upType) => API.patch(`/users/${id}`, {data, upType})

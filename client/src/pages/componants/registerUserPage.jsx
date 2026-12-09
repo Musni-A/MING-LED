@@ -35,6 +35,7 @@ const EMPTY_FORM = {
   email: "",
   age: "",
   phoneNumber: "",
+  deviceUserId: "",
   department: "",
   jobRole: "",
   address: "",
@@ -348,6 +349,7 @@ export default function RegisterPage({ setShowForm, setLoading, setUsers }) {
                 ["Email address", form.email],
                 ["Age", form.age],
                 ["Phone number", form.phoneNumber],
+                ["ZKTeco user ID/PIN", form.deviceUserId],
                 ["Address", form.address.trim()],
               ].filter(([, value]) => value).map(([label, value]) => (
                 <div key={label} className="min-w-0">
@@ -436,6 +438,17 @@ export default function RegisterPage({ setShowForm, setLoading, setUsers }) {
                 placeholder="0771234567"
                 value={form.phoneNumber}
                 onChange={handleChange}
+                className={inputClass}
+              />
+            </Field>
+
+            <Field label="ZKTeco user ID/PIN (optional)">
+              <input
+                name="deviceUserId"
+                value={form.deviceUserId}
+                onChange={handleChange}
+                maxLength={32}
+                placeholder="Enter the ID assigned on the device"
                 className={inputClass}
               />
             </Field>

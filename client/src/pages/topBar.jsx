@@ -4,6 +4,7 @@ import { Bell, ChevronRight, Menu } from "lucide-react";
 
 const PAGE_TITLES = {
   employee: "Employees",
+  attendance: "Attendance",
   finishedGoods: "Finished goods",
   inventory: "Parts inventory",
   reports: "Reports",
@@ -39,6 +40,7 @@ export default function TopBar({
 
   const userName = localStorage.getItem("name")?.trim() || "User";
   const jobRole = localStorage.getItem("jobRole");
+  const imageUrl = localStorage.getItem("imageUrl") || "";
   const roleLabel = ROLE_LABELS[jobRole] || jobRole || "Account";
 
   const section = pathname.split("/")[1];
@@ -129,7 +131,17 @@ export default function TopBar({
             className="grid h-9 w-9 shrink-0 place-items-center rounded-full
               bg-gradient-to-br from-[#122738] to-blue-600 text-sm font-semibold text-white shadow-md shadow-blue-900/15 ring-2 ring-blue-50"
           >
-            {initial}
+            {imageUrl ? (
+              <img
+                src={imageUrl}
+                alt="Profile"
+                className="h-full w-full rounded-full object-cover"
+              />
+            ) : (
+              <p>
+                {initial}
+              </p>
+            )}
           </span>
 
           <span className="hidden min-w-0 text-left sm:block">

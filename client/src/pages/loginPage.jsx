@@ -52,6 +52,7 @@ function LoginPage() {
       localStorage.setItem("loggedIn", response.data.loggedIn);
       localStorage.setItem("userId", user._id);
       localStorage.setItem("userDepartment", user.department);
+      localStorage.setItem("imageUrl", user.imageUrl);
       
       setLogin(false);
       

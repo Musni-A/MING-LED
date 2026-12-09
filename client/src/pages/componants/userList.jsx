@@ -12,6 +12,7 @@ import {
   Search,
   Trash2,
   X,
+  ImageIcon,
 } from "lucide-react";
 import toast, { Toaster } from "react-hot-toast";
 
@@ -435,6 +436,7 @@ export default function UserList() {
         name,
         username: editUser.username ?? "",
         phoneNumber: phone,
+        deviceUserId: String(editUser.deviceUserId ?? "").trim(),
         age: age === "" ? "" : Number(age),
         department: editUser.department,
         jobRole: editUser.jobRole,
@@ -687,8 +689,24 @@ export default function UserList() {
                         key={user._id}
                         style={{ "--enter-delay": `${index * 20}ms` }}
                         className="employee-row hover:bg-slate-50"
-                      >
-                        <td className="px-4 py-3"><EmployeeName user={user} /></td>
+                      >{
+                        user.imageUrl ? (
+                          <td className="px-4 py-3 flex items-center gap-2 font-medium">
+                            <img src={user.imageUrl} alt="Profile" className="h-9 w-9 rounded-full object-cover" />
+                            {user.name || "Unnamed employee"}
+                          </td>
+                        ) : (
+                          <td className="px-4 py-3 flex items-center gap-2 font-medium">
+                            <span
+                              aria-hidden="true"
+                              className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#122738] text-sm font-semibold text-white"
+                            >
+                              {initials(user.name)}
+                            </span>
+                            {user.name || "Unnamed employee"}
+                          </td>
+                        )
+                      }
                         <td className="px-4 py-3"><DepartmentBadge value={user.department} /></td>
                         <td className="px-4 py-3 text-slate-700">{roleLabel(user.jobRole)}</td>
                         <td className="whitespace-nowrap px-4 py-3 tabular-nums">{user.phoneNumber || "—"}</td>
@@ -817,6 +835,15 @@ export default function UserList() {
                     className={fieldClass}
                     value={editUser.phoneNumber ?? ""}
                     onChange={(event) => updateField("phoneNumber", event.target.value)}
+                  />
+                </Field>
+
+                <Field label="ZKTeco user ID/PIN">
+                  <input
+                    className={fieldClass}
+                    maxLength={32}
+                    value={editUser.deviceUserId ?? ""}
+                    onChange={(event) => updateField("deviceUserId", event.target.value)}
                   />
                 </Field>
 
