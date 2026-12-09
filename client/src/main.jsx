@@ -14,6 +14,7 @@ import WideTableComponent from './pages/componants/deliverProduct.jsx';
 import NotFoundAnimated from './pages/componants/notFound.jsx';
 import ForgotPassword from './pages/componants/forgotPassword.jsx';
 import ResetPassword from './pages/componants/resetPassword.jsx';
+import Dashboard from './pages/dashboard.jsx';
 
 const router = createBrowserRouter([
   {
@@ -23,6 +24,10 @@ const router = createBrowserRouter([
   {
     path : '/',
     element : <LoginPage/>
+  },
+  {
+    path: '/dashboard',
+    element: <Dashboard />
   },
   {
     path : '/finishedGoods',

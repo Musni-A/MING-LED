@@ -12,7 +12,7 @@ function LoginPage() {
   // Role-based routing function
   const getDashboardRoute = (jobRole) => {
     const roleRoutes = {
-      'Admin': '/employee',
+      'Admin': '/dashboard',
       'Component-parts-SK': '/inventory',
       'Finishing-goods-SK': '/finishedGoods',
       // 'Factory-Staff': '/inventory',
@@ -29,7 +29,7 @@ function LoginPage() {
       const jobRole = localStorage.getItem("jobRole");
       navigate(getDashboardRoute(jobRole));
     }
-  }, []);
+  }, [navigate]);
   const [form, setForm] = useState({ username: "", password: "" });
   const [login, setLogin] = useState(false);
 

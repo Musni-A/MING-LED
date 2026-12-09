@@ -12,6 +12,7 @@ import {
   LogOut,
   PackageCheckIcon,
   Repeat2Icon,
+  LayoutDashboard,
   TrendingUp,
   User,
   UserCheck,
@@ -24,6 +25,12 @@ import { loggedOut } from "../api/userAPI";
 import BrandLogo from "./brandLogo";
 
 const MENU = [
+  {
+    label: "Dashboard",
+    path: "/dashboard",
+    icon: LayoutDashboard,
+    roles: ["Admin"],
+  },
   {
     label: "Employees",
     path: "/employee",
