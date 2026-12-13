@@ -2,6 +2,7 @@ import { Router } from "express";
 import ZKTeco from "zkteco";
 
 import { isAuthenticated } from "../middleware/auth.mjs";
+import { Attendance } from "../mongoose/schema/attendance.mjs";
 import { User } from "../mongoose/schema/users.mjs";
 import {
     buildAttendanceRows,
@@ -113,7 +114,38 @@ router.get("/attendance", isAuthenticated, requireAdministrator, async (req, res
                 .select("name department deviceUserId")
                 .lean()
             : [];
-        const rows = buildAttendanceRows({ deviceUsers, logs, employees, date });
+        const rows = buildAttendanceRows({
+            deviceUsers,
+            logs,
+            employees,
+            date,
+            timeZone: settings.timeZone,
+        });
+        const attendanceRecords = rows.filter((row) => row.deviceUserId);
+
+        if (attendanceRecords.length > 0) {
+            try {
+                await Attendance.bulkWrite(attendanceRecords.map((row) => ({
+                    updateOne: {
+                        filter: { date, deviceUserId: row.deviceUserId },
+                        update: {
+                            $set: {
+                                ...row,
+                                date,
+                                timeZone: settings.timeZone,
+                            },
+                        },
+                        upsert: true,
+                    },
+                })));
+            } catch (error) {
+                console.error("Could not save ZKTeco attendance:", error.message);
+                return res.status(500).json({
+                    message: "Could not save attendance records to the database.",
+                });
+            }
+        }
+
         const present = rows.filter((row) => row.status !== "No attendance").length;
 
         return res.status(200).json({

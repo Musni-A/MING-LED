@@ -4,28 +4,92 @@ function normalizeDeviceId(value) {
     return String(value ?? "").trim();
 }
 
-function localDateTime(value) {
-    const date = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(date.getTime())) return null;
+function parseZktecoWallClock(value) {
+    if (typeof value !== "string") return null;
 
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, "0");
-    const day = String(date.getDate()).padStart(2, "0");
-    const hours = String(date.getHours()).padStart(2, "0");
-    const minutes = String(date.getMinutes()).padStart(2, "0");
-    const seconds = String(date.getSeconds()).padStart(2, "0");
+    const match = value.match(
+        /^[A-Za-z]{3} ([A-Za-z]{3})\s+(\d{1,2}) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT[+-]\d{4}(?: .*)?$/
+    );
+    if (!match) return null;
+
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const month = months.indexOf(match[1]);
+    if (month < 0) return null;
+
+    const [, , dayValue, yearValue, hourValue, minuteValue, secondValue] = match;
+    const [day, year, hour, minute, second] = [
+        dayValue,
+        yearValue,
+        hourValue,
+        minuteValue,
+        secondValue,
+    ].map(Number);
+    const date = new Date(0);
+    date.setUTCFullYear(year, month, day);
+    date.setUTCHours(hour, minute, second, 0);
+    if (
+        date.getUTCFullYear() !== year ||
+        date.getUTCMonth() !== month ||
+        date.getUTCDate() !== day ||
+        date.getUTCHours() !== hour ||
+        date.getUTCMinutes() !== minute ||
+        date.getUTCSeconds() !== second
+    ) {
+        return null;
+    }
+
+    const pad = (part) => String(part).padStart(2, "0");
+    const formattedDate = `${year}-${pad(month + 1)}-${pad(day)}`;
+    const formattedTime = `${pad(hour)}:${pad(minute)}`;
 
     return {
-        date: `${year}-${month}-${day}`,
-        time: `${hours}:${minutes}`,
+        date: formattedDate,
+        time: formattedTime,
         sortKey: date.getTime(),
-        timestamp: `${year}-${month}-${day}T${hours}:${minutes}:${seconds}`,
+        timestamp: `${formattedDate}T${formattedTime}:${pad(second)}`,
     };
 }
 
-export function buildAttendanceRows({ deviceUsers, logs, employees, date }) {
+function localDateTime(value, formatter) {
+    // ZKTeco emits device wall-clock fields with a server-local GMT offset.
+    const deviceWallClock = parseZktecoWallClock(value);
+    if (deviceWallClock) return deviceWallClock;
+
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return null;
+
+    const values = Object.fromEntries(
+        formatter.formatToParts(date).map(({ type, value }) => [type, value])
+    );
+    const { year, month, day, hour, minute, second } = values;
+
+    return {
+        date: `${year}-${month}-${day}`,
+        time: `${hour}:${minute}`,
+        sortKey: date.getTime(),
+        timestamp: `${year}-${month}-${day}T${hour}:${minute}:${second}`,
+    };
+}
+
+export function buildAttendanceRows({
+    deviceUsers,
+    logs,
+    employees,
+    date,
+    timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
+}) {
     const logsByDeviceId = new Map();
     const employeesByDeviceId = new Map();
+    const formatter = new Intl.DateTimeFormat("en-CA", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23",
+    });
 
     for (const employee of employees) {
         const deviceId = normalizeDeviceId(employee.deviceUserId);
@@ -38,7 +102,7 @@ export function buildAttendanceRows({ deviceUsers, logs, employees, date }) {
 
     for (const log of logs) {
         const deviceId = normalizeDeviceId(log.deviceUserId ?? log.userId);
-        const punch = localDateTime(log.recordTime ?? log.attTime);
+        const punch = localDateTime(log.recordTime ?? log.attTime, formatter);
         if (!deviceId || !punch || punch.date !== date) continue;
 
         const punches = logsByDeviceId.get(deviceId) || [];

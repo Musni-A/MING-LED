@@ -1,11 +1,11 @@
 import { Router } from "express";
 import { LightWatts } from "../mongoose/schema/lightWatts.mjs";
-import { isAuthenticated } from '../middleware/auth.mjs';
+import { isAuthenticated, requireRoles } from '../middleware/auth.mjs';
 
 
 const router = Router();
 
-router.post('/lightWatts', isAuthenticated, async (req, res) => {
+router.post('/lightWatts', isAuthenticated, requireRoles("Admin"), async (req, res) => {
     const startTime = Date.now(); // Performance monitoring
 
     try {
@@ -142,7 +142,7 @@ router.get('/lightWatts', isAuthenticated, async(req, res)=>{
     }
 })
 
-router.patch('/lightWatts', async(req, res)=>{
+router.patch('/lightWatts', isAuthenticated, requireRoles("Admin", "Component-parts-SK"), async(req, res)=>{
     try {
     const { body } = req;
     const { id, parts: requestParts, arithType } = body;
@@ -349,7 +349,7 @@ router.patch('/lightWatts', async(req, res)=>{
     }
 });
 
-router.patch('/bulkUpdateProducts', async(req, res)=>{
+router.patch('/bulkUpdateProducts', isAuthenticated, requireRoles("Admin", "Finishing-goods-SK"), async(req, res)=>{
     const updateData = req.body;
     try{
         const updatePromises = updateData.map(async ({ type, invoiceNumber, ...update }) => {
@@ -382,7 +382,7 @@ router.patch('/bulkUpdateProducts', async(req, res)=>{
     }
 })
 
-router.patch('/productPriceUpdate', async (req, res) => {
+router.patch('/productPriceUpdate', isAuthenticated, requireRoles("Admin"), async (req, res) => {
     try{
         const newPrice = req.body;
         const updateProduct = await LightWatts.findByIdAndUpdate(newPrice.productId, {price : newPrice.price})
@@ -393,7 +393,7 @@ router.patch('/productPriceUpdate', async (req, res) => {
     }
 });
 
-router.delete('/lightWatts/:id', async (req, res) => {
+router.delete('/lightWatts/:id', isAuthenticated, requireRoles("Admin"), async (req, res) => {
     try {
         const wattsId = req.params.id;
         const deletedWatts = await LightWatts.findByIdAndDelete(wattsId);

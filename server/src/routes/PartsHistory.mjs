@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import { PartsHistory } from '../mongoose/schema/partsHistory.mjs';
-import { isAuthenticated } from '../middleware/auth.mjs';
+import { isAuthenticated, requireRoles } from '../middleware/auth.mjs';
 
 const router = Router();
 
-router.post('/createPartsHistory', async (req, res) => {
+router.post('/createPartsHistory', isAuthenticated, requireRoles("Admin", "Component-parts-SK", "Finishing-goods-SK"), async (req, res) => {
     try {
         const { body } = req;
         const { watts, typeName, price } = body.data;
@@ -83,7 +83,7 @@ router.post('/createPartsHistory', async (req, res) => {
     }
 });
 
-router.get('/parts-history/:date', async (req, res) => {
+router.get('/parts-history/:date', isAuthenticated, async (req, res) => {
     try {
         const { date } = req.params;
         const data = await PartsHistory.findOne({ date: date });

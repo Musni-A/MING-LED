@@ -1,10 +1,10 @@
 import { Router} from 'express'
 import { LightType } from '../mongoose/schema/lightType.mjs';
-import { isAuthenticated } from '../middleware/auth.mjs';
+import { isAuthenticated, requireRoles } from '../middleware/auth.mjs';
 
 const router = Router();
 
-router.post('/lightType',async (req,res)=>{
+router.post('/lightType', isAuthenticated, requireRoles("Admin"), async (req,res)=>{
     try{
         const { body } = req;
         const lightType = new LightType(body)
@@ -26,7 +26,7 @@ router.get('/lightType', isAuthenticated, async(req, res)=>{
     }
 })
 
-router.delete('/lightType/:id', isAuthenticated, async(req, res)=>{
+router.delete('/lightType/:id', isAuthenticated, requireRoles("Admin"), async(req, res)=>{
     try{
         const id = req.params.id;
         if(!id){

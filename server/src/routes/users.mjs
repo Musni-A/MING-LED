@@ -7,7 +7,7 @@ import { User } from "../mongoose/schema/users.mjs";
 import { comparePassword, hashPassword } from "../util/helper.mjs";
 import { sendOtpEmail } from "../util/email.mjs";
 import { generateOtp, hashOtp, verifyOtp } from "../util/otp.mjs";
-import { isAuthenticated } from "../middleware/auth.mjs";
+import { isAuthenticated, requireRoles } from "../middleware/auth.mjs";
 import {
     detectProfileImageFormat,
     MAX_PROFILE_IMAGE_SIZE_BYTES,
@@ -26,6 +26,11 @@ const PROFILE_IMAGE_MIME_TYPES = new Set([
     "image/png",
     "image/webp",
 ]);
+const DEPARTMENT_ROLES = {
+    Admin: ["Admin"],
+    "Store-keeper": ["Component-parts-SK", "Finishing-goods-SK"],
+    Factory: ["Factory-Staff"],
+};
 
 const otpSendLimiter = rateLimit({
     windowMs: OTP_SEND_WINDOW_MS,
@@ -126,8 +131,15 @@ const userValidation = [
         .isLength({ max: 32 })
         .withMessage('ZKTeco user ID must be 32 characters or fewer'),
     body('password').notEmpty().withMessage('Invalid password'),
-    body('department').notEmpty().withMessage('Invalid department'),
-    body('jobRole').default("Not yet assign job role"),
+    body('department')
+        .isIn(Object.keys(DEPARTMENT_ROLES))
+        .withMessage('Invalid department'),
+    body('jobRole')
+        .isString()
+        .withMessage('Invalid job role')
+        .bail()
+        .custom((jobRole, { req }) => DEPARTMENT_ROLES[req.body.department]?.includes(jobRole))
+        .withMessage('Invalid job role for the selected department'),
 ];
 
 const emailOtpValidation = [
@@ -593,7 +605,7 @@ router.post(
 );
 
 // 🧾 REGISTER
-router.post('/register', userValidation, async (req, res) => {
+router.post('/register', isAuthenticated, requireRoles("Admin"), userValidation, async (req, res) => {
     const error = validationResult(req);
     if (!error.isEmpty()) {
         return res.status(400).json({ Error: error.array() });
@@ -767,20 +779,48 @@ router.patch('/users/:id', isAuthenticated, async (req, res) => {
         }
 
         if (updates.upType === 'updateDetails') {
+            const isSelf = String(req.session.userId) === String(user._id);
+            const requester = await User.findById(req.session.userId)
+                .select("jobRole")
+                .lean();
+            if (!requester) {
+                return res.status(401).json({ message: "Your account could not be found. Please sign in again." });
+            }
+            const isAdmin = requester.jobRole === "Admin";
+            if (!isSelf && !isAdmin) {
+                return res.status(403).json({ message: "You can only update your own profile." });
+            }
+
+            const submittedData = updates.data || {};
+            const adminOnlyFields = ["department", "jobRole", "deviceUserId"];
+            const changedAdminFields = adminOnlyFields.filter(
+                (field) =>
+                    Object.hasOwn(submittedData, field) &&
+                    String(submittedData[field] ?? "") !== String(user[field] ?? "")
+            );
+            if (!isAdmin && changedAdminFields.length > 0) {
+                return res.status(403).json({ message: "You do not have permission to update employee details." });
+            }
+
+            if (isAdmin && (Object.hasOwn(submittedData, "department") || Object.hasOwn(submittedData, "jobRole"))) {
+                const department = submittedData.department ?? user.department;
+                const jobRole = submittedData.jobRole ?? user.jobRole;
+                if (!DEPARTMENT_ROLES[department]?.includes(jobRole)) {
+                    return res.status(400).json({ message: "Invalid job role for the selected department." });
+                }
+            }
+
             const allowedFields = [
                 "name",
                 "age",
                 "phoneNumber",
                 "address",
-                "department",
-                "jobRole",
-                "deviceUserId",
             ];
+            if (isAdmin) allowedFields.push("department", "jobRole", "deviceUserId");
             if (!user.emailVerifiedAt) allowedFields.push("username");
             const profileUpdates = Object.fromEntries(
-                allowedFields
-                    .filter((field) => Object.hasOwn(updates.data || {}, field))
-                    .map((field) => [field, updates.data[field]])
+                allowedFields.filter((field) => Object.hasOwn(submittedData, field))
+                    .map((field) => [field, submittedData[field]])
             );
             const updated = await User.findByIdAndUpdate(
                 userId,
@@ -796,7 +836,7 @@ router.patch('/users/:id', isAuthenticated, async (req, res) => {
     }
 });
 
-router.delete('/users/:id', async (req, res) => {
+router.delete('/users/:id', isAuthenticated, requireRoles("Admin"), async (req, res) => {
     try {
         const deleteUser = await User.findByIdAndDelete(req.params.id);
         if (!deleteUser) return res.json({ msg: "User not found" });

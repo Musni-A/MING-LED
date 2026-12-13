@@ -92,6 +92,33 @@ test("buildAttendanceRows maps the intermediate punch counts to attendance statu
     }
 });
 
+test("buildAttendanceRows groups ZKTeco wall-clock punches without applying the server offset", () => {
+    const rows = buildAttendanceRows({
+        date: "2026-12-09",
+        timeZone: "Asia/Kolkata",
+        deviceUsers: [
+            { userId: "41", name: "Device wall clock" },
+            { userId: "42", name: "Timestamp" },
+        ],
+        employees: [],
+        logs: [
+            {
+                deviceUserId: "41",
+                recordTime: "Wed Dec 09 2026 00:30:00 GMT+0000 (Coordinated Universal Time)",
+            },
+            {
+                deviceUserId: "42",
+                recordTime: new Date("2026-12-08T19:00:00Z"),
+            },
+        ],
+    });
+
+    assert.equal(rows[0].status, "Working");
+    assert.equal(rows[0].checkIn, "00:30");
+    assert.deepEqual(rows[0].punches, ["2026-12-09T00:30:00"]);
+    assert.equal(rows[1].checkIn, "00:30");
+});
+
 test("attendance date helpers validate calendar dates and use the configured zone", () => {
     assert.equal(isValidAttendanceDate("2026-12-09"), true);
     assert.equal(isValidAttendanceDate("2026-02-30"), false);
