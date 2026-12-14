@@ -5,6 +5,8 @@ import toast from "react-hot-toast";
 
 import { createLightType } from "../../api/lightTypeAPI";
 
+const MotionForm = motion.form;
+
 const inputClass =
   "min-h-11 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 " +
   "text-sm text-slate-900 outline-none placeholder:text-slate-400 " +
@@ -112,7 +114,7 @@ export default function LightTypeForm({ setTypeShowForm, fetchData }) {
   }
 
   return (
-    <motion.form
+    <MotionForm
       onSubmit={handleSubmit}
       aria-label="Create light type"
       aria-busy={loading}
@@ -263,6 +265,6 @@ export default function LightTypeForm({ setTypeShowForm, fetchData }) {
           </motion.button>
         </footer>
       </fieldset>
-    </motion.form>
+    </MotionForm>
   );
 }

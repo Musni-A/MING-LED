@@ -1,13 +1,16 @@
-import bcrypt from 'bcrypt';
+import bcrypt from "bcrypt";
 
-const saltRount = 10;
+export const PASSWORD_RULE = "Use at least 12 characters and no more than 72 UTF-8 bytes.";
 
-export const hashPassword = (password)=>{
-    const salt = bcrypt.genSaltSync(saltRount);
-    console.log(salt)
-    return bcrypt.hashSync(password, salt)
+export function validPassword(value) {
+    return typeof value === "string" && Array.from(value).length >= 12 &&
+        value.trim().length > 0 && Buffer.byteLength(value, "utf8") <= 72;
 }
 
-export const comparePassword = (plain, hashed)=>{
-    return bcrypt.compareSync(plain, hashed)
+export function hashPassword(password) {
+    return bcrypt.hash(password, 10);
+}
+
+export function comparePassword(plain, hashed) {
+    return bcrypt.compare(plain, hashed);
 }

@@ -16,11 +16,7 @@ import toast from "react-hot-toast";
 import { createUser } from "../../api/userAPI";
 import { fetchUserData } from "../commonFun/fetchData";
 
-const DEPARTMENT_ROLES = {
-  Admin: ["Admin"],
-  "Store-keeper": ["Component-parts-SK", "Finishing-goods-SK"],
-  Factory: ["Factory-Staff"],
-};
+import { DEPARTMENT_ROLES } from "../commonFun/account";
 
 const DISPLAY_LABELS = {
   "Store-keeper": "Storekeeping",
@@ -82,9 +78,9 @@ function makeCredentials(name) {
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "") || "employee";
 
-  const random = crypto.getRandomValues(new Uint8Array(12));
+  const random = crypto.getRandomValues(new Uint8Array(16));
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-  const password = Array.from(random, (byte) => alphabet[byte & 63]).join("");
+  const password = Array.from(random.slice(4), (byte) => alphabet[byte & 63]).join("");
   const suffix = Array.from(random.slice(0, 4), (byte) =>
     byte.toString(16).padStart(2, "0")
   ).join("");

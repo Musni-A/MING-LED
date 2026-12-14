@@ -12,34 +12,15 @@ import {
   Search,
   Trash2,
   X,
-  ImageIcon,
 } from "lucide-react";
 import toast, { Toaster } from "react-hot-toast";
 
 import { deleteUser, getAllUsers, updateUser } from "../../api/userAPI";
+import { useSearchParams } from "react-router-dom";
+import { DEPARTMENTS, DEPARTMENT_ROLES } from "../commonFun/account";
 import RegisterPage from "./registerUserPage";
 
 const PAGE_SIZE = 6;
-
-const DEPARTMENTS = ["Admin", "Sales", "Factory", "IT", "Engineering", "Finance"];
-
-const JOB_ROLES = [
-  "Accountant",
-  "Assist-Accountant",
-  "Operation-Manager",
-  "Head of Operation",
-  "Componant Parts Store keeper",
-  "Finishing Goods Store keeper",
-  "Warranty Incharge",
-  "Assemler",
-  "Factory Manager",
-  "Supervisor",
-  "Sales man",
-  "Developer",
-  "Executive",
-  "Manager",
-  "Admin",
-];
 
 const ROLE_LABELS = {
   "Assist-Accountant": "Assistant accountant",
@@ -282,7 +263,8 @@ export default function UserList() {
   const [sort, setSort] = useState({ field: "", direction: "asc" });
   const [page, setPage] = useState(1);
 
-  const [showForm, setShowForm] = useState(false);
+  const [params] = useSearchParams();
+  const [showForm, setShowForm] = useState(() => params.get("register") === "1");
   const [editUser, setEditUser] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -320,7 +302,7 @@ export default function UserList() {
 
   const departmentTabs = useMemo(() => {
     const groups = new Map(
-      ["Admin", "Sales", "Factory"].map((name) => [
+      DEPARTMENTS.map((name) => [
         normalize(name),
         { name, count: 0 },
       ])
@@ -403,7 +385,10 @@ export default function UserList() {
   }
 
   function updateField(key, value) {
-    setEditUser((previous) => ({ ...previous, [key]: value }));
+    setEditUser((previous) => ({
+      ...previous, [key]: value,
+      ...(key === "department" ? { jobRole: DEPARTMENT_ROLES[value]?.[0] || "" } : {}),
+    }));
   }
 
   async function saveChanges(event) {
@@ -434,7 +419,7 @@ export default function UserList() {
     try {
       const details = {
         name,
-        username: editUser.username ?? "",
+        ...(editUser.username?.trim() ? { username: editUser.username.trim() } : {}),
         phoneNumber: phone,
         deviceUserId: String(editUser.deviceUserId ?? "").trim(),
         age: age === "" ? "" : Number(age),
@@ -804,9 +789,10 @@ export default function UserList() {
               </Field>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Username">
+                <Field label="New username (unverified accounts only)">
                   <input
                     className={fieldClass}
+                    placeholder="Leave blank to keep current username"
                     value={editUser.username ?? ""}
                     onChange={(event) => updateField("username", event.target.value)}
                   />
@@ -870,7 +856,7 @@ export default function UserList() {
                   onChange={(event) => updateField("jobRole", event.target.value)}
                 >
                   <option value="">Select job role</option>
-                  {[...new Set([...JOB_ROLES, editUser.jobRole].filter(Boolean))].map((role) => (
+                  {[...new Set([...(DEPARTMENT_ROLES[editUser.department] || []), editUser.jobRole].filter(Boolean))].map((role) => (
                     <option key={role} value={role}>
                       {roleLabel(role)}
                     </option>

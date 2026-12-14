@@ -1,9 +1,6 @@
-// import { useState } from "react";
-import { getAllUsers, checkUser } from "../../api/userAPI"
-// import { getLightType } from "../../api/lightTypeAPI";
+import { getAllUsers } from "../../api/userAPI"
 import { getLightWatts } from "../../api/lightAPI";
 import { getFinishingGoodsHistory } from "../../api/finishingGoodsHistory";
-import {handleLogout} from "./logout"
 
 export const fetchUserData = async (setLoading, setUsers, toast) =>{
     getAllUsers()
@@ -37,17 +34,4 @@ export const fetchFinishingGoodsHistoryData = async (setLightWatts, toast, setFi
       console.error("Error fetching finishing goods history:", err);
       toast.error("Failed to load delivery history");
     }
-};
-
-export const checkUserAuthentication = async (navigate, toast) => {
-  try {
-    const res = await checkUser();
-    if (!res.data || !res.data._id) {
-      toast.error("User not authenticated. Please log in.");
-    }
-  } catch (err) {
-    console.error("Error checking user authentication:", err);
-    toast.error("Failed to verify user authentication. Please log in.");
-    navigate('/');
-  }
 };

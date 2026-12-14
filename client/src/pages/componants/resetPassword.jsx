@@ -1,15 +1,14 @@
 
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { LockKeyhole, CheckCircle2 } from "lucide-react";
-// import api from "../services/api";
+import { resetPassword } from "../../api/userAPI";
+import { clearAccount, passwordError } from "../commonFun/account";
 
 export default function ResetPassword() {
-  const [searchParams] = useSearchParams();
-
-  const [token] = useState(
-    () => searchParams.get("token") || ""
-  );
+  const { hash, search } = useLocation();
+  const navigate = useNavigate();
+  const token = new URLSearchParams(hash.slice(1)).get("token") || new URLSearchParams(search).get("token");
 
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -26,30 +25,27 @@ export default function ResetPassword() {
       return;
     }
 
-    if (password.length < 12) {
-      setError("Use at least 12 characters.");
+    const validationError = passwordError(password);
+    if (validationError) {
+      setError(validationError);
       return;
     }
 
     setLoading(true);
-
-    // try {
-    //   await api.post("/auth/reset-password", {
-    //     token,
-    //     newPassword: password
-    //   });
-
-    //   setSuccess(true);
-    //   setPassword("");
-    //   setConfirmPassword("");
-    // } catch (err) {
-    //   setError(
-    //     err.response?.data?.message ||
-    //     "Password reset failed."
-    //   );
-    // } finally {
-    //   setLoading(false);
-    // }
+    try {
+      await resetPassword(token, password);
+      clearAccount();
+      setSuccess(true);
+      setPassword("");
+      setConfirmPassword("");
+      navigate("/reset-password", { replace: true });
+    } catch (err) {
+      const data = err.response?.data;
+      setError(data?.message || "Password reset failed. Please try again.");
+      if (data?.code === "INVALID_RESET_LINK") navigate("/reset-password", { replace: true });
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -69,11 +65,11 @@ export default function ResetPassword() {
             </h1>
 
             <p className="mt-3 text-slate-500">
-              Your password was changed successfully.
+              Sign in again with your new password.
             </p>
 
             <Link
-              to="/login"
+              to="/"
               className="mt-8 block rounded-xl bg-blue-700 py-3 text-center font-semibold text-white"
             >
               Login Now
@@ -90,12 +86,12 @@ export default function ResetPassword() {
             </h1>
 
             <p className="mt-3 text-sm text-slate-500">
-              Create a new password for your MING LED account.
+              Use at least 12 characters, up to 72 UTF-8 bytes.
             </p>
 
             {!token ? (
               <div role="alert" className="mt-6 text-sm text-red-600">
-                Reset link is missing. Request a new link.
+                {error || "Open the link from your email or request a new one."}
                 <Link
                   to="/forgot-password"
                   className="ml-1 font-semibold underline"
@@ -118,7 +114,7 @@ export default function ResetPassword() {
                     type="password"
                     autoComplete="new-password"
                     minLength={12}
-                    maxLength={128}
+                    maxLength={72}
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -135,6 +131,7 @@ export default function ResetPassword() {
                     id="confirm"
                     type="password"
                     autoComplete="new-password"
+                    maxLength={72}
                     required
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}

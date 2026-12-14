@@ -1,22 +1,11 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { TrendingUp } from "lucide-react";
-import { useNavigate } from "react-router-dom";
 
 import NavBar from "./navBar";
 import TopBar from "./topBar";
 
 export default function Reports() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const navigate = useNavigate();
-  const jobRole = localStorage.getItem("jobRole");
-
-  useEffect(() => {
-    if (jobRole === "Component-parts-SK") {
-      navigate("/inventory", { replace: true });
-    } else if (jobRole === "Finishing-goods-SK") {
-      navigate("/finishedGoods", { replace: true });
-    }
-  }, [jobRole, navigate]);
 
   return (
     <div className="relative flex h-dvh min-h-0 overflow-hidden bg-[#f4f8fc] font-sans">

@@ -573,9 +573,9 @@ export default function PartsList({
 
                   <div role="group" aria-label="Display mode" className="flex rounded-xl border border-slate-200 bg-white p-1">
                     {[
-                      ["cards", "Cards", LayoutGrid],
-                      ["table", "Table", Table2],
-                    ].map(([key, label, Icon]) => (
+                      ["cards", "Cards", <LayoutGrid size={15} aria-hidden="true" />],
+                      ["table", "Table", <Table2 size={15} aria-hidden="true" />],
+                    ].map(([key, label, icon]) => (
                       <button
                         key={key}
                         type="button"
@@ -585,7 +585,7 @@ export default function PartsList({
                           view === key ? "bg-gradient-to-r from-[#122738] to-[#2563eb] text-white" : "text-slate-600 hover:bg-slate-50"
                         }`}
                       >
-                        <Icon size={15} aria-hidden="true" />
+                        {icon}
                         {label}
                       </button>
                     ))}

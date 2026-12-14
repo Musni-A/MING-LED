@@ -1,6 +1,11 @@
 import mongoose from "mongoose";
 
 const attendanceSchema = new mongoose.Schema({
+    source: {
+        type: String,
+        enum: ["device", "android"],
+        default: "device",
+    },
     date: {
         type: String,
         required: true,
@@ -71,3 +76,13 @@ const attendanceSchema = new mongoose.Schema({
 attendanceSchema.index({ date: 1, deviceUserId: 1 }, { unique: true });
 
 export const Attendance = mongoose.model("Attendance", attendanceSchema);
+
+const syncCodeSchema = new mongoose.Schema({
+    _id: String,
+    date: { type: String, required: true },
+    admin: { type: mongoose.Schema.Types.ObjectId, required: true },
+    authVersion: { type: Number, required: true },
+    expiresAt: { type: Date, required: true, expires: 0 },
+});
+
+export const AttendanceSyncCode = mongoose.model("AttendanceSyncCode", syncCodeSchema);

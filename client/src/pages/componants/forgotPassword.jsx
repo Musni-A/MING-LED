@@ -1,8 +1,8 @@
 
 import { useState } from "react";
+import { requestPasswordReset } from "../../api/userAPI";
 import { Link } from "react-router-dom";
 import { Mail, ArrowRight, CheckCircle } from "lucide-react";
-// import api from "../services/api";
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState("");
@@ -17,21 +17,18 @@ export default function ForgotPassword() {
     setError("");
     setMessage("");
 
-    // try {
-    //   const response = await api.post(
-    //     "/auth/forgot-password",
-    //     { email }
-    //   );
+    try {
+      const response = await requestPasswordReset(email.trim());
 
-    //   setMessage(response.data.message);
-    // } catch (err) {
-    //   setError(
-    //     err.response?.data?.message ||
-    //     "Something went wrong. Please try again."
-    //   );
-    // } finally {
-    //   setLoading(false);
-    // }
+      setMessage(response.data.message);
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+        "Something went wrong. Please try again."
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -48,14 +45,20 @@ export default function ForgotPassword() {
         </h1>
 
         <p className="mt-3 text-sm leading-6 text-slate-500">
-          Enter your registered email address.
-          A password reset link will be sent if the account exists.
+          Enter your verified email address to request a reset link. The link expires in 15 minutes.
         </p>
 
         {message ? (
           <div role="status" className="mt-7 rounded-xl bg-green-50 p-4 text-green-700">
             <CheckCircle className="mb-2" />
             {message}
+            <button
+              type="button"
+              className="mt-3 block font-semibold underline"
+              onClick={() => setMessage("")}
+            >
+              Try another address
+            </button>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="mt-8 space-y-5">
@@ -72,16 +75,21 @@ export default function ForgotPassword() {
                 id="email"
                 type="email"
                 required
+                disabled={loading}
                 autoComplete="email"
                 placeholder="employee@example.com"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                aria-describedby={error ? "reset-email-error" : undefined}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setError("");
+                }}
                 className="w-full rounded-xl border border-slate-200 px-4 py-3 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
               />
             </div>
 
             {error && (
-              <p role="alert" className="text-sm text-red-600">
+              <p id="reset-email-error" role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">
                 {error}
               </p>
             )}

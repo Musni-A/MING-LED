@@ -1,5 +1,5 @@
 import { createElement, useEffect, useMemo, useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   Boxes,
@@ -128,8 +128,6 @@ export default function Dashboard() {
   const [attendance, setAttendance] = useState(null);
   const [errors, setErrors] = useState({});
 
-  const jobRole = localStorage.getItem("jobRole");
-
   useEffect(() => {
     let active = true;
 
@@ -230,16 +228,8 @@ export default function Dashboard() {
     );
   }, [partsSearch, partsSummary]);
 
-  if (jobRole !== "Admin") {
-    const roleRoute = {
-      "Component-parts-SK": "/inventory",
-      "Finishing-goods-SK": "/finishedGoods",
-      "Factory-Staff": "/reports",
-    }[jobRole];
-    return <Navigate to={roleRoute || "/"} replace />;
-  }
-
   const maxTypeStock = Math.max(1, ...(stockSummary?.byType.map(([, total]) => total) || []));
+
   return (
     <div className="relative flex h-dvh min-h-0 overflow-hidden bg-[#f4f8fc] font-sans">
       <NavBar sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} />
@@ -323,7 +313,7 @@ export default function Dashboard() {
                   errors.attendance
                     ? `Could not load attendance: ${errors.attendance}`
                     : attendance?.totals
-                    ? `${attendance.totals.onBreak} on break · ${attendance.totals.noAttendance} not checked in`
+                    ? `${attendance.source === "android" ? "Android · " : attendance.source === "saved" ? "Saved · " : ""}${attendance.totals.onBreak} on break · ${attendance.totals.noAttendance} not checked in`
                     : "Today's attendance from the time clock"
                 }
                 icon={CalendarCheck}

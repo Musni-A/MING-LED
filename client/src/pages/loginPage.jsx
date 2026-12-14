@@ -1,35 +1,13 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { getUser } from "../api/userAPI";
 import { Link, useNavigate } from "react-router-dom";
 import toast, { Toaster } from "react-hot-toast";
 import { LoaderIcon } from "lucide-react";
+import { homeForRole, saveAccount } from "./commonFun/account";
 import BrandLogo from "./brandLogo";
 
 function LoginPage() {
   const navigate = useNavigate();
-
-  
-  // Role-based routing function
-  const getDashboardRoute = (jobRole) => {
-    const roleRoutes = {
-      'Admin': '/dashboard',
-      'Component-parts-SK': '/inventory',
-      'Finishing-goods-SK': '/finishedGoods',
-      // 'Factory-Staff': '/inventory',
-    };
-    
-    // If jobRole exists in map, use it, otherwise default to /finishedGoods
-    return roleRoutes[jobRole] || '/';
-  };
-  
-  //  Redirect if already logged in
-  useEffect(() => {
-    const loggedIn = localStorage.getItem("loggedIn") === "true";
-    if (loggedIn) {
-      const jobRole = localStorage.getItem("jobRole");
-      navigate(getDashboardRoute(jobRole));
-    }
-  }, [navigate]);
   const [form, setForm] = useState({ username: "", password: "" });
   const [login, setLogin] = useState(false);
 
@@ -45,29 +23,16 @@ function LoginPage() {
     try {
       const response = await getUser(form);
       const user = response.data.sendUser;
-      console.log("User data received:", response.data);
-      // Store user data
-      localStorage.setItem("name", user.name);
-      localStorage.setItem("jobRole", user.jobRole);
-      localStorage.setItem("loggedIn", response.data.loggedIn);
-      localStorage.setItem("userId", user._id);
-      localStorage.setItem("userDepartment", user.department);
-      localStorage.setItem("imageUrl", user.imageUrl);
-      
-      setLogin(false);
-      
-      if (response.data.loggedIn) {
-        // Navigate based on job role
-        const dashboardRoute = getDashboardRoute(user.jobRole);
-        navigate(dashboardRoute);
-      }
+      saveAccount(user);
+      navigate(homeForRole(user.jobRole), { replace: true });
     } catch (err) {
-      setLogin(false);
       toast.error(
         err.response?.data?.message ||
         err.response?.data?.Message ||
         "Login failed. Please try again."
       );
+    } finally {
+      setLogin(false);
     }
   };
   
@@ -118,7 +83,9 @@ function LoginPage() {
                 <div className="flex flex-col gap-1.5">
                   <label className="text-sm text-slate-700 font-semibold">Password</label>
                   <input 
-                    name="password" 
+                    name="password"
+                    required
+                    autoComplete="current-password"
                     value={form.password} 
                     onChange={handleChange} 
                     type="password" 
@@ -137,7 +104,7 @@ function LoginPage() {
                 </button>
               </div>
             </form>
-            <Link to="/forgot-password">
+            <Link className="text-sm font-semibold text-blue-700 hover:underline" to="/forgot-password">
               Forgot Password?
             </Link>
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CalendarDays, Clock3, RefreshCw, Users } from "lucide-react";
 
 import { getAttendance } from "../api/userAPI";
+import AndroidSync from "./componants/androidSync";
 import NavBar from "./navBar";
 import TopBar from "./topBar";
 
@@ -151,7 +152,7 @@ export default function Attendance() {
                     <input
                       type="date"
                       value={date}
-                      onChange={(event) => setDate(event.target.value)}
+                      onChange={(event) => setDate(event.target.value || getToday())}
                       className="min-h-11 rounded-xl border border-slate-300 bg-white pl-10 pr-3 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
                     />
                   </span>
@@ -172,18 +173,23 @@ export default function Attendance() {
               </div>
             </header>
 
+            <AndroidSync key={date} date={date} />
+
+            {attendance && !loading && (
+              <p role="status" className="text-sm text-slate-600">
+                {attendance.source === "android" ? "Synced from Android" :
+                  attendance.source === "saved" ? "Showing saved records. The live clock is unavailable" :
+                  "Read from the clock"}
+                {attendance.syncedAt && ` · ${new Date(attendance.syncedAt).toLocaleString()}`}
+              </p>
+            )}
+
             {error && (
               <div
                 role="alert"
                 className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
               >
                 <p className="font-semibold">{error}</p>
-                <p className="mt-1 leading-6">
-                  Set <code>ZKTECO_DEVICE_IP</code> and <code>ZKTECO_DEVICE_PORT</code>{" "}
-                  on the server, and make sure the server can reach the device over
-                  the network. The attendance page will show real punches after
-                  connection is configured.
-                </p>
               </div>
             )}
 
@@ -219,7 +225,7 @@ export default function Attendance() {
 
             {attendance && (
               <p className="text-xs text-slate-500">
-                {totals.deviceUsers} users on device · {totals.unmatched} not linked to
+                {totals.deviceUsers} employee and device records · {totals.unmatched} not linked to
                 an employee · Times use {attendance.timeZone}.
               </p>
             )}
@@ -231,7 +237,7 @@ export default function Attendance() {
             >
               {loading ? (
                 <div role="status" className="p-12 text-center text-sm text-slate-600">
-                  Loading ZKTeco users and attendance…
+                  Loading attendance…
                 </div>
               ) : error ? (
                 <div className="p-10 text-center text-sm text-slate-500">

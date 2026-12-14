@@ -1,5 +1,11 @@
 import mongoose from 'mongoose';
 
+export const DEPARTMENT_ROLES = {
+    Admin: ["Admin"],
+    "Store-keeper": ["Component-parts-SK", "Finishing-goods-SK"],
+    Factory: ["Factory-Staff"],
+};
+
 const usersSchema = new mongoose.Schema({
     name: {
         type: String,
@@ -25,6 +31,9 @@ const usersSchema = new mongoose.Schema({
     },
     age: {
         type: Number,
+        min: 16,
+        max: 100,
+        validate: { validator: (value) => value == null || Number.isInteger(value), message: "Age must be a whole number." },
         default: null
     },
     address: {
@@ -34,13 +43,17 @@ const usersSchema = new mongoose.Schema({
     },
     phoneNumber: {
         type: String,
-        minlength: [10, 'Phone must be 10 digits'],
-        maxlength: [10, 'Phone must be 10 digits'],
+        trim: true,
+        match: [/^\d{10}$/, "Phone must be 10 digits."],
     },
     password: {
         type: String,
         required: true,
+        select: false,
     },
+    authVersion: { type: Number, default: 0, select: false },
+    resetTokenHash: { type: String, select: false, index: true, sparse: true },
+    resetExpiresAt: { type: Date, select: false },
     department: {
         type: String,
         required: true
@@ -51,6 +64,7 @@ const usersSchema = new mongoose.Schema({
     },
     deviceUserId: {
         type: String,
+        maxlength: 32,
         trim: true
     },
     imageUrl: {
@@ -58,6 +72,17 @@ const usersSchema = new mongoose.Schema({
         default: null,
         trim: true
     },
-}, { timestamps: true });
+}, {
+    timestamps: true,
+    toJSON: {
+        transform(_doc, result) {
+            delete result.password;
+            delete result.authVersion;
+            delete result.resetTokenHash;
+            delete result.resetExpiresAt;
+            return result;
+        },
+    },
+});
 
 export const User = mongoose.model('User', usersSchema);

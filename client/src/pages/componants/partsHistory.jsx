@@ -14,6 +14,8 @@ import {
 
 import { getPartsHistory, getPartsHistoryByDate } from "../../api/partsHistory";
 
+const MotionArticle = motion.article;
+
 const number = new Intl.NumberFormat("en-LK");
 
 const money = new Intl.NumberFormat("en-LK", {
@@ -69,7 +71,7 @@ function HistoryCard({ record, index, open, onToggle, reduceMotion }) {
   const sign = added ? "+" : "−";
 
   return (
-    <motion.article
+    <MotionArticle
       initial={reduceMotion ? false : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{
@@ -193,7 +195,7 @@ function HistoryCard({ record, index, open, onToggle, reduceMotion }) {
           )}
         </AnimatePresence>
       </div>
-    </motion.article>
+    </MotionArticle>
   );
 }
 

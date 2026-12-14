@@ -1,11 +1,15 @@
+import { createHash, randomBytes } from "node:crypto";
+import { rateLimit } from "express-rate-limit";
 import { Router } from "express";
 import ZKTeco from "zkteco";
 
-import { isAuthenticated } from "../middleware/auth.mjs";
-import { Attendance } from "../mongoose/schema/attendance.mjs";
+import { isAuthenticated, requireRoles } from "../middleware/auth.mjs";
+import { Attendance, AttendanceSyncCode } from "../mongoose/schema/attendance.mjs";
 import { User } from "../mongoose/schema/users.mjs";
 import {
+    attendanceSummary,
     buildAttendanceRows,
+    mergePhonePunches,
     getDateInTimeZone,
     isValidAttendanceDate,
 } from "../util/attendance.mjs";
@@ -15,23 +19,10 @@ const router = Router();
 let deviceClient;
 let deviceConnection;
 
-async function requireAdministrator(req, res, next) {
-    try {
-        const user = await User.findById(req.session.userId).select("jobRole").lean();
-        if (user?.jobRole !== "Admin") {
-            return res.status(403).json({ message: "Administrator access is required." });
-        }
-        return next();
-    } catch (error) {
-        console.error("Could not verify attendance access:", error.message);
-        return res.status(500).json({ message: "Could not verify attendance access." });
-    }
-}
-
 function deviceSettings() {
     const deviceIp = process.env.ZKTECO_DEVICE_IP?.trim();
     const devicePort = Number(process.env.ZKTECO_DEVICE_PORT || 4370);
-    const timeZone = process.env.ATTENDANCE_TIME_ZONE?.trim() || "Asia/Kolkata";
+
 
     if (!deviceIp) {
         const error = new Error("ZKTeco device IP is not configured.");
@@ -44,15 +35,7 @@ function deviceSettings() {
         throw error;
     }
 
-    try {
-        new Intl.DateTimeFormat("en", { timeZone });
-    } catch {
-        const error = new Error("Attendance time zone configuration is invalid.");
-        error.statusCode = 503;
-        throw error;
-    }
-
-    return { deviceIp, devicePort, timeZone };
+    return { deviceIp, devicePort };
 }
 
 async function getConnectedDevice(deviceIp, devicePort) {
@@ -80,94 +63,159 @@ async function getConnectedDevice(deviceIp, devicePort) {
     }
 }
 
-router.get("/attendance", isAuthenticated, requireAdministrator, async (req, res) => {
-    let settings;
+const admin = [isAuthenticated, requireRoles("Admin")];
+const getTimeZone = () => process.env.ATTENDANCE_TIME_ZONE?.trim() || "Asia/Kolkata";
+const codeHash = (code) => createHash("sha256").update(code).digest("hex");
+const invalidDate = { message: "Choose a valid attendance date in YYYY-MM-DD format." };
+const invalidCode = { message: "The sync code is invalid, used or expired. Create a new code in Attendance." };
+const limit = rateLimit({
+    windowMs: 10 * 60_000,
+    limit: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message: "Too many sync requests. Try again in 10 minutes." },
+});
+
+router.use("/attendance", (_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+});
+
+function savedRows(date) {
+    return Attendance.find({ date }).sort({ deviceUserId: 1 }).select("-_id -__v -createdAt").lean();
+}
+
+async function saveRows(rows, date, timeZone, source) {
+    const records = rows.filter((row) => row.deviceUserId);
+    if (!records.length) return;
+    await Attendance.bulkWrite(records.map((row) => ({
+        updateOne: {
+            filter: { date, deviceUserId: row.deviceUserId },
+            update: { $set: { ...row, date, timeZone, source } },
+            upsert: true,
+        },
+    })));
+}
+
+router.post("/attendance/android-code", admin, limit, async (req, res) => {
+    const date = req.body?.date;
+    if (typeof date !== "string" || !isValidAttendanceDate(date)) return res.status(400).json(invalidDate);
+    const code = date.replaceAll("-", "") + "-" + randomBytes(8).toString("hex").toUpperCase();
+    const expiresAt = new Date(Date.now() + 10 * 60_000);
+    await AttendanceSyncCode.create({
+        _id: codeHash(code), date, expiresAt, admin: req.user._id, authVersion: req.user.authVersion,
+    });
+    res.status(201).json({ code, date, expiresAt });
+});
+
+function validPunch(punch) {
+    return Array.isArray(punch) && punch.length === 2 &&
+        typeof punch[0] === "string" && /^[\w.-]{1,32}$/.test(punch[0]) &&
+        typeof punch[1] === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(punch[1]);
+}
+
+// The phone has a one-use, date-scoped grant. It never receives the admin session.
+router.post("/attendance/android-sync", limit, async (req, res) => {
+    const token = req.get("Authorization")?.match(/^Bearer (\d{8}-[A-F0-9]{16})$/)?.[1];
+    if (!token) return res.status(401).json(invalidCode);
+    const { date, punches } = req.body ?? {};
+    if (typeof date !== "string" || !isValidAttendanceDate(date) ||
+        !Array.isArray(punches) || !punches.length || punches.length > 15000 || !punches.every(validPunch)) {
+        return res.status(400).json({ message: "Choose a date with valid clock punches and retry." });
+    }
+    const grant = await AttendanceSyncCode.findOneAndDelete({
+        _id: codeHash(token), date, expiresAt: { $gt: new Date() },
+    });
+    if (!grant) return res.status(401).json(invalidCode);
+    const adminUser = await User.findById(grant.admin).select("jobRole +authVersion");
+    if (adminUser?.jobRole !== "Admin" || adminUser.authVersion !== grant.authVersion) {
+        return res.status(403).json(invalidCode);
+    }
+
+    const timeZone = getTimeZone();
+    const [employees, saved] = await Promise.all([
+        User.find({ deviceUserId: { $exists: true, $nin: ["", null] } })
+            .select("name department deviceUserId").lean(),
+        savedRows(date),
+    ]);
+    const rows = mergePhonePunches({ date, timeZone, employees, saved, punches });
+    await saveRows(rows, date, timeZone, "android");
+    const { present, unmatched } = attendanceSummary(date, timeZone, rows).totals;
+    res.json({ date, present, unmatched, message: "Attendance saved. Refresh the Attendance page." });
+});
+
+function savedSummary(date, timeZone, rows) {
+    const latest = rows.reduce((a, b) => a.updatedAt > b.updatedAt ? a : b);
+    const source = rows.some((row) => row.source === "android") ? "android" : "saved";
+    return attendanceSummary(date, latest.timeZone || timeZone, rows, source, latest.updatedAt);
+}
+
+async function readClock({ deviceIp, devicePort }) {
+    const device = await getConnectedDevice(deviceIp, devicePort);
+    const deviceUsers = await device.getUsers(deviceIp);
+    const logs = await device.getAttendances(deviceIp);
+    if (!Array.isArray(deviceUsers) || !Array.isArray(logs)) {
+        throw new Error("Clock did not return attendance records.");
+    }
+    return { deviceUsers, logs };
+}
+
+let reading;
+function readOnce(settings) {
+    if (!reading) {
+        let timer;
+        const timeout = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error("Clock timed out.")), 12000);
+        });
+        reading = Promise.race([readClock(settings), timeout]).finally(() => {
+            clearTimeout(timer);
+            reading = null;
+        });
+    }
+    return reading;
+}
+
+router.get("/attendance", admin, async (req, res) => {
+    const timeZone = getTimeZone();
+    const date = req.query.date ?? getDateInTimeZone(new Date(), timeZone);
+    if (typeof date !== "string" || !isValidAttendanceDate(date)) return res.status(400).json(invalidDate);
+
+    const saved = await savedRows(date);
+    if (saved.some((row) => row.source === "android")) {
+        return res.json(savedSummary(date, timeZone, saved));
+    }
+
+    let clock;
     try {
-        settings = deviceSettings();
+        clock = await readOnce(deviceSettings());
     } catch (error) {
-        return res.status(error.statusCode || 503).json({ message: error.message });
-    }
-
-    const date = req.query.date || getDateInTimeZone(new Date(), settings.timeZone);
-    if (typeof date !== "string" || !isValidAttendanceDate(date)) {
-        return res.status(400).json({
-            message: "Choose a valid attendance date in YYYY-MM-DD format.",
+        deviceClient = null;
+        deviceConnection = null;
+        if (saved.length) return res.json(savedSummary(date, timeZone, saved));
+        return res.status(error.statusCode || 502).json({
+            message: "The server can't reach the clock and no punches are saved for this date. Sync from Android on the clock's Wi-Fi.",
         });
     }
 
-    try {
-        const device = await getConnectedDevice(settings.deviceIp, settings.devicePort);
-        const deviceUsers = await device.getUsers(settings.deviceIp);
-        const logs = await device.getAttendances(settings.deviceIp);
-
-        if (!Array.isArray(deviceUsers) || !Array.isArray(logs)) {
-            throw new Error("The ZKTeco device did not return its users and attendance logs.");
-        }
-
-        const deviceIds = [...new Set(
-            deviceUsers
-                .map((user) => String(user.userId ?? user.deviceUserId ?? "").trim())
-                .filter(Boolean)
-        )];
-        const employees = deviceIds.length
-            ? await User.find({ deviceUserId: { $in: deviceIds } })
-                .select("name department deviceUserId")
-                .lean()
-            : [];
-        const rows = buildAttendanceRows({
-            deviceUsers,
-            logs,
-            employees,
-            date,
-            timeZone: settings.timeZone,
-        });
-        const attendanceRecords = rows.filter((row) => row.deviceUserId);
-
-        if (attendanceRecords.length > 0) {
-            try {
-                await Attendance.bulkWrite(attendanceRecords.map((row) => ({
-                    updateOne: {
-                        filter: { date, deviceUserId: row.deviceUserId },
-                        update: {
-                            $set: {
-                                ...row,
-                                date,
-                                timeZone: settings.timeZone,
-                            },
-                        },
-                        upsert: true,
-                    },
-                })));
-            } catch (error) {
-                console.error("Could not save ZKTeco attendance:", error.message);
-                return res.status(500).json({
-                    message: "Could not save attendance records to the database.",
-                });
-            }
-        }
-
-        const present = rows.filter((row) => row.status !== "No attendance").length;
-
-        return res.status(200).json({
-            date,
-            timeZone: settings.timeZone,
-            device: { connected: true },
-            totals: {
-                deviceUsers: rows.length,
-                present,
-                onBreak: rows.filter((row) => row.status === "On break").length,
-                checkedOut: rows.filter((row) => row.status === "Checked out").length,
-                noAttendance: rows.filter((row) => row.status === "No attendance").length,
-                unmatched: rows.filter((row) => row.mappingStatus === "unmatched").length,
-            },
-            rows,
-        });
-    } catch (error) {
-        console.error("Could not load ZKTeco attendance:", error.message);
-        return res.status(502).json({
-            message: "Could not read users and attendance logs from the ZKTeco device.",
-        });
+    const { deviceUsers, logs } = clock;
+    const deviceIds = deviceUsers.map((user) => String(user.userId ?? user.deviceUserId ?? "").trim()).filter(Boolean);
+    const employees = await User.find({ deviceUserId: { $in: deviceIds } }).select("name department deviceUserId").lean();
+    const rows = buildAttendanceRows({ deviceUsers, logs, employees, date, timeZone });
+    // A phone upload may have completed while the server was waiting for the clock.
+    if (await Attendance.exists({ date, source: "android" })) {
+        return res.json(savedSummary(date, timeZone, await savedRows(date)));
     }
+    if (saved.length && !rows.some((row) => row.punches.length) && saved.some((row) => row.punches.length)) {
+        return res.json(savedSummary(date, timeZone, saved));
+    }
+    await saveRows(rows, date, timeZone, "device");
+    return res.json(attendanceSummary(date, timeZone, rows, "device", new Date()));
+});
+
+router.use("/attendance", (error, _req, res, next) => {
+    if (res.headersSent) return next(error);
+    console.error("Attendance operation failed.", error.name);
+    res.status(500).json({ message: "Could not access attendance data. Try again with a new sync code." });
 });
 
 export default router;

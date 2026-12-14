@@ -1,9 +1,6 @@
-export const handleLogout = (navigate) => {
-    localStorage.removeItem("loggedIn");
-    localStorage.removeItem("userDepartment");
-    localStorage.removeItem("jobRole");
-    localStorage.removeItem("userId");
-    localStorage.removeItem("name");
-    localStorage.removeItem("userName");
-    navigate("/");
-  };
+import { clearAccount } from "./account";
+
+export function handleLogout(navigate) {
+  clearAccount();
+  navigate("/", { replace: true });
+}

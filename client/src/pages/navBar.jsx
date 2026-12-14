@@ -16,10 +16,10 @@ import {
   TrendingUp,
   User,
   UserCheck,
-  Wifi,
   X,
 } from "lucide-react";
 
+import { canVisit, homeForRole } from "./commonFun/account";
 import { handleLogout } from "./commonFun/logout";
 import { loggedOut } from "../api/userAPI";
 import BrandLogo from "./brandLogo";
@@ -29,43 +29,31 @@ const MENU = [
     label: "Dashboard",
     path: "/dashboard",
     icon: LayoutDashboard,
-    roles: ["Admin"],
   },
   {
     label: "Employees",
     path: "/employee",
     icon: User,
-    roles: ["Admin"],
   },
   {
     label: "Finished goods",
     path: "/finishedGoods",
     icon: PackageCheckIcon,
-    roles: ["Admin", "Finishing-goods-SK"],
   },
   {
     label: "Parts inventory",
     path: "/inventory",
     icon: Repeat2Icon,
-    roles: ["Admin", "Component-parts-SK"],
   },
   {
     label: "Attendance",
     path: "/attendance",
     icon: UserCheck,
-    roles: ["Admin"],
   },
   {
     label: "Reports",
     path: "/reports",
     icon: TrendingUp,
-    roles: ["Admin"],
-  },
-  {
-    label: "Device sync",
-    path: "/settings",
-    icon: Wifi,
-    roles: ["Admin"],
   },
 ];
 
@@ -138,7 +126,7 @@ export default function NavBar({ sidebarOpen, setSidebarOpen }) {
   const department = localStorage.getItem("userDepartment") || "Guest";
   const jobRole = localStorage.getItem("jobRole");
 
-  const visibleItems = MENU.filter((item) => item.roles.includes(jobRole));
+  const visibleItems = MENU.filter((item) => canVisit(jobRole, item.path));
   const drawerOpen = !desktop && sidebarOpen;
   const modalOpen = drawerOpen || showLogoutConfirm;
 
@@ -184,7 +172,7 @@ export default function NavBar({ sidebarOpen, setSidebarOpen }) {
 
     try {
       await loggedOut();
-      await handleLogout(navigate);
+      handleLogout(navigate);
       setShowLogoutConfirm(false);
       closeDrawer();
     } catch {
@@ -198,7 +186,7 @@ export default function NavBar({ sidebarOpen, setSidebarOpen }) {
     <div className="flex h-full min-h-0 flex-col bg-gradient-to-b from-[#122738] via-[#112b41] to-[#0d2340] text-white">
       <header className="flex items-center justify-between border-b border-white/10 px-5 py-5">
         <Link
-          to="/"
+          to={homeForRole(jobRole)}
           onClick={closeDrawer}
           aria-label="Ming LED Systems home"
           className={`rounded-xl ${focusStyle}`}

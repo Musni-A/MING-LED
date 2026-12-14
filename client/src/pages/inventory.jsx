@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Navigate } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
 
 import NavBar from "./navBar";
@@ -34,16 +33,6 @@ const inventoryStyles = `
 export default function Inventory() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [partsHistoryViewerOpen, setPartsHistoryViewerOpen] = useState(false);
-
-  const jobRole = localStorage.getItem("jobRole");
-
-  if (jobRole === "Finishing-goods-SK") {
-    return <Navigate to="/finishedGoods" replace />;
-  }
-
-  if (jobRole === "Factory-Staff") {
-    return <Navigate to="/reports" replace />;
-  }
 
   return (
     <div className="ming-inventory-layout fixed flex w-full overflow-hidden bg-[#f4f8fc] font-sans text-slate-900">

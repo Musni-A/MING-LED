@@ -5,6 +5,8 @@ import toast from "react-hot-toast";
 
 import { createLightWatts } from "../../api/lightAPI";
 
+const MotionForm = motion.form;
+
 const EMPTY_FORM = {
   typeName: "",
   watts: "",
@@ -130,7 +132,7 @@ export default function LightWatts({
 
   return (
     
-    <motion.form
+    <MotionForm
       onSubmit={handleSubmit}
       aria-label="Create watt variant"
       aria-busy={loading}
@@ -313,6 +315,6 @@ export default function LightWatts({
           </motion.button>
         </footer>
       </fieldset>
-    </motion.form>
+    </MotionForm>
   );
 }

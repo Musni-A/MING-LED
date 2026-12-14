@@ -24,7 +24,6 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
-  checkUser,
   requestEmailOtp,
   requestPasswordOtp,
   uploadProfileImage,
@@ -33,27 +32,9 @@ import {
   verifyPasswordOtp,
 } from "../../api/userAPI";
 
-const DEPARTMENTS = ["Admin", "Inventory", "Production", "HR", "Assembler", "Manager"];
-const JOB_ROLES = [
-  "Manager",
-  "Developer",
-  "Designer",
-  "Analyst",
-  "Executive",
-  "Intern",
-  "Supervisor",
-  "Accountant",
-  "Assist-Accountant",
-  "Operation-Manager",
-  "Head of Operation",
-  "Componant Parts Store keeper",
-  "Finishing Goods Store keeper",
-  "Warranty Incharge",
-  "Assemler",
-  "Factory Manager",
-  "Sales man",
-  "Other",
-];
+import { useLoaderData } from "react-router-dom";
+import { DEPARTMENTS, DEPARTMENT_ROLES, passwordError as validatePassword, saveAccount } from "../commonFun/account";
+
 const MAX_PROFILE_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
 const PROFILE_IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const PROFILE_IMAGE_OUTPUT_SIZE = 512;
@@ -203,14 +184,12 @@ const profileStyles = `
 `;
 
 export default function Profile() {
-  const [userData, setUserData]               = useState(null);
-  const [loading, setLoading]                 = useState(true);
-  const [loadError, setLoadError]             = useState("");
-  const [reloadKey, setReloadKey]             = useState(0);
+  const account = useLoaderData();
+  const [userData, setUserData] = useState(account);
   const [saving, setSaving]                   = useState(false);
   const [isEditing, setIsEditing]             = useState(false);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
-  const [formData, setFormData]               = useState({});
+  const [formData, setFormData] = useState(account);
   const [errors, setErrors]                   = useState({});
   const [cropSelection, setCropSelection]     = useState(null);
   const [previewImage, setPreviewImage]       = useState(null);
@@ -223,13 +202,13 @@ export default function Profile() {
   const [showPasswords, setShowPasswords]     = useState({
     current: false, new: false, confirm: false,
   });
-  const [emailData, setEmailData]             = useState({ email: "", currentPassword: "" });
+  const [emailData, setEmailData]             = useState({ email: account.email || "", currentPassword: "" });
   const [emailOtp, setEmailOtp]               = useState("");
   const [emailOtpSent, setEmailOtpSent]       = useState(false);
   const [emailOtpEmail, setEmailOtpEmail]     = useState("");
   const [emailBusy, setEmailBusy]             = useState(false);
   const [emailError, setEmailError]           = useState("");
-  const [isEditingEmail, setIsEditingEmail]   = useState(false);
+  const [isEditingEmail, setIsEditingEmail] = useState(!account.emailVerifiedAt);
   const [passwordStep, setPasswordStep]       = useState("current");
   const [passwordOtp, setPasswordOtp]         = useState("");
   const [passwordOtpEmail, setPasswordOtpEmail] = useState("");
@@ -241,58 +220,26 @@ export default function Profile() {
     if (cropImageUrl.current) URL.revokeObjectURL(cropImageUrl.current);
   }, []);
 
-  useEffect(() => {
-    let active = true;
-
-    async function loadProfile() {
-      setLoading(true);
-      setLoadError("");
-
-      try {
-        const response = await checkUser();
-        if (active) {
-          setUserData(response.data);
-          setFormData(response.data);
-          setEmailData({
-            email: response.data.email || "",
-            currentPassword: "",
-          });
-          setIsEditingEmail(!response.data.emailVerifiedAt);
-        }
-      } catch (error) {
-        if (active) {
-          const message =
-            error?.response?.data?.message ||
-            error?.message ||
-            "Could not load your profile.";
-          setLoadError(message);
-          toast.error(message);
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-
-    loadProfile();
-    return () => {
-      active = false;
-    };
-  }, [reloadKey]);
-
   const validateForm = () => {
     const newErrors = {};
     if (!formData.name?.trim()) newErrors.name = 'Name is required';
     if (formData.phoneNumber && !/^\d{10}$/.test(formData.phoneNumber))
       newErrors.phoneNumber = 'Phone must be 10 digits';
-    if (formData.age && (formData.age < 18 || formData.age > 100))
-      newErrors.age = 'Age must be between 18 and 100';
+    if (formData.age != null && formData.age !== "" &&
+        (!Number.isInteger(Number(formData.age)) || formData.age < 16 || formData.age > 100))
+      newErrors.age = 'Age must be a whole number between 16 and 100';
+    if (!userData.emailVerifiedAt && !formData.username?.trim())
+      newErrors.username = 'Enter a username';
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
+    setFormData(prev => ({
+      ...prev, [name]: value,
+      ...(name === "department" ? { jobRole: DEPARTMENT_ROLES[value]?.[0] || "" } : {}),
+    }));
     if (errors[name]) setErrors(prev => ({ ...prev, [name]: undefined }));
   };
 
@@ -388,7 +335,7 @@ export default function Profile() {
   const getPasswordStrength = (password) => {
     if (!password) return { score: 0, label: '', color: '' };
     let score = 0;
-    if (password.length >= 8)          score++;
+    if (password.length >= 12)          score++;
     if (/[A-Z]/.test(password))        score++;
     if (/[0-9]/.test(password))        score++;
     if (/[^A-Za-z0-9]/.test(password)) score++;
@@ -507,8 +454,9 @@ export default function Profile() {
       setPasswordError("Passwords do not match.");
       return;
     }
-    if (passwordData.newPassword.length < 8 || passwordData.newPassword.length > 128) {
-      setPasswordError("Password must be between 8 and 128 characters.");
+    const validationError = validatePassword(passwordData.newPassword);
+    if (validationError) {
+      setPasswordError(validationError);
       return;
     }
 
@@ -517,7 +465,7 @@ export default function Profile() {
     setPasswordError("");
 
     try {
-      const userId = localStorage.getItem('userId');
+      const userId = userData._id;
       await updateUser(
         userId,
         {
@@ -585,13 +533,15 @@ export default function Profile() {
     if (!validateForm()) { toast.error('Please fix the errors before saving'); return; }
     setSaving(true);
     try {
-      const userId = localStorage.getItem('userId');
+      const userId = userData._id;
       const response = await updateUser(userId, formData, 'updateDetails');
       setUserData(response.data);
+      setFormData(response.data);
+      saveAccount(response.data);
       setIsEditing(false);
       toast.success('Profile updated successfully');
-    } catch {
-      toast.error('Failed to update profile');
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to update profile');
     } finally {
       setSaving(false);
     }
@@ -614,27 +564,6 @@ export default function Profile() {
     const filled = fields.filter(f => userData[f]).length;
     return Math.round((filled / fields.length) * 100);
   };
-
-  if (loading) return <ProfileSkeleton />;
-  if (loadError && !userData) {
-    return (
-      <main className="ming-profile relative isolate min-h-full overflow-hidden bg-[#f4f8fc] p-3 text-slate-900 sm:p-5 lg:p-8">
-        <style>{profileStyles}</style>
-        <div className="mx-auto max-w-7xl">
-          <section role="alert" className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
-            <p className="text-sm text-rose-700">{loadError}</p>
-            <button
-              type="button"
-              className={`${secondaryButton} profile-button mt-4`}
-              onClick={() => setReloadKey((key) => key + 1)}
-            >
-              Try again
-            </button>
-          </section>
-        </div>
-      </main>
-    );
-  }
 
   const completion = calculateProfileCompletion();
 
@@ -859,6 +788,7 @@ export default function Profile() {
                   value={isEditing ? formData?.username : userData?.username}
                   isEditing={isEditing}
                   onChange={handleInputChange}
+                  error={errors.username}
                   disabled={Boolean(userData?.emailVerifiedAt)}
                 />
                 <InfoField
@@ -901,7 +831,7 @@ export default function Profile() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <label htmlFor="profile-department" className="text-sm font-medium text-slate-700">Department</label>
-                      {isEditing ? (
+                      {isEditing && userData.jobRole === "Admin" ? (
                         <select
                           id="profile-department"
                           name="department"
@@ -929,7 +859,7 @@ export default function Profile() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <label htmlFor="profile-job-role" className="text-sm font-medium text-slate-700">Job role</label>
-                      {isEditing ? (
+                      {isEditing && userData.jobRole === "Admin" ? (
                         <select
                           id="profile-job-role"
                           name="jobRole"
@@ -938,7 +868,7 @@ export default function Profile() {
                           className={`${fieldClass} mt-1`}
                         >
                           <option value="">Select job role</option>
-                          {[...new Set([...JOB_ROLES, formData?.jobRole].filter(Boolean))].map((role) => (
+                          {[...new Set([...(DEPARTMENT_ROLES[formData.department] || []), formData?.jobRole].filter(Boolean))].map((role) => (
                             <option key={role} value={role}>{role}</option>
                           ))}
                         </select>
@@ -1635,6 +1565,7 @@ const PasswordChangeModal = ({
               }}
               className="space-y-4"
             >
+              <p className="text-sm text-slate-600">Use at least 12 characters, up to 72 UTF-8 bytes.</p>
               <PasswordInput
                 field="new"
                 label="New password"
@@ -1707,9 +1638,7 @@ const PasswordChangeModal = ({
                   type="submit"
                   disabled={
                     passwordBusy ||
-                    !passwordsMatch ||
-                    passwordData.newPassword.length < 8 ||
-                    passwordData.newPassword.length > 128
+                    !passwordsMatch
                   }
                   className={primaryButton}
                 >
@@ -1747,8 +1676,8 @@ function PasswordInput({
           value={value}
           onChange={(event) => onChange(event.target.value)}
           autoComplete={autoComplete}
-          minLength={field === "new" || field === "confirm" ? 8 : undefined}
-          maxLength={field === "current" ? undefined : 128}
+          minLength={field === "new" || field === "confirm" ? 12 : undefined}
+          maxLength={field === "current" ? undefined : 72}
           required
           className={`${fieldClass} pr-12`}
         />
@@ -1764,35 +1693,3 @@ function PasswordInput({
     </div>
   );
 }
-
-const ProfileSkeleton = () => (
-  <main className="ming-profile relative isolate min-h-full overflow-hidden bg-[#f4f8fc] p-3 sm:p-5 lg:p-8">
-    <style>{profileStyles}</style>
-    <div className="relative z-10 mx-auto max-w-7xl space-y-5">
-      <div>
-        <div className="mb-2 h-8 w-40 animate-pulse rounded-lg bg-slate-200 motion-reduce:animate-none" />
-        <div className="h-4 w-64 max-w-full animate-pulse rounded-lg bg-slate-200 motion-reduce:animate-none" />
-      </div>
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(17rem,0.8fr)_minmax(0,1.8fr)]">
-        <div className="profile-card overflow-hidden rounded-[1.75rem] border border-white/80 bg-white p-5 shadow-lg shadow-slate-900/[0.035]">
-          <div className="mx-auto h-28 w-28 animate-pulse rounded-full bg-slate-200 motion-reduce:animate-none" />
-          <div className="mx-auto mt-4 h-6 w-40 animate-pulse rounded-lg bg-slate-200 motion-reduce:animate-none" />
-          <div className="mx-auto mt-2 h-4 w-28 animate-pulse rounded-lg bg-slate-200 motion-reduce:animate-none" />
-          <div className="mt-6 space-y-3">
-            {[1, 2, 3].map((item) => (
-              <div key={item} className="h-12 animate-pulse rounded-xl bg-slate-100 motion-reduce:animate-none" />
-            ))}
-          </div>
-        </div>
-        <div className="profile-card rounded-[1.5rem] border border-white/80 bg-white p-5 shadow-lg shadow-slate-900/[0.035]">
-          {[1, 2, 3, 4, 5].map((item) => (
-            <div key={item} className="mb-4">
-              <div className="mb-2 h-4 w-24 animate-pulse rounded-lg bg-slate-200 motion-reduce:animate-none" />
-              <div className="h-11 w-full animate-pulse rounded-xl bg-slate-100 motion-reduce:animate-none" />
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  </main>
-);
