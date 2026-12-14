@@ -50,6 +50,7 @@ test("account API with local MongoDB and mocked email", { skip: !testUri }, asyn
     process.env.RESEND_API_KEY = "test";
     process.env.RESEND_FROM = "test@example.com";
     process.env.NODE_ENV = "test";
+    delete process.env.ZKTECO_DEVICE_IP;
     process.env.CLIENT_URL = "http://localhost:5173";
     const { createApp } = await import("../src/app.mjs");
     const dbName = "ming_test_" + randomUUID().replaceAll("-", "");
@@ -70,10 +71,10 @@ test("account API with local MongoDB and mocked email", { skip: !testUri }, asyn
         messages.push(JSON.parse(options.body));
         return Response.json({ id: randomUUID() });
     });
-    async function request(method, path, data, cookie) {
+    async function request(method, path, data, cookie, authorization) {
         const response = await localFetch(base + path, {
             method,
-            headers: { "Content-Type": "application/json", ...(cookie && { cookie }) },
+            headers: { "Content-Type": "application/json", ...(cookie && { cookie }), ...(authorization && { authorization }) },
             body: JSON.stringify(data),
         });
         return {
@@ -189,6 +190,36 @@ test("account API with local MongoDB and mocked email", { skip: !testUri }, asyn
         assert.equal(stale.status, 401);
         assert.equal(stale.body.code, "SESSION_EXPIRED");
         assert.equal((await login(employee.email, "NewPassword1")).status, 200);
+    });
+
+    await t.test("Android sync needs a date-specific admin code and preserves saved punches offline", async () => {
+        const date = "2026-12-09";
+        await User.updateOne({ _id: id }, { deviceUserId: "0017" });
+        const clockPage = "/attendance?date=" + date;
+        const createCode = (cookie) => request("POST", "/attendance/android-code", { date }, cookie);
+        const upload = (code, punches, day = date) => request("POST", "/attendance/android-sync",
+            { date: day, punches }, undefined, "Bearer " + code);
+        const staff = await login(employee.email, "NewPassword1");
+        assert.equal((await createCode(staff.cookie)).status, 403);
+        assert.equal((await request("GET", clockPage, undefined, admin.cookie)).status, 503);
+        const { code } = (await createCode(admin.cookie)).body;
+        assert.match(code, /^20261209-[A-F0-9]{16}$/);
+        const log = [["0017", "08:30:00"], ["0017", "08:30:00"], ["32", "11:00:01"]];
+        assert.equal((await upload(code, log, "2026-12-08")).status, 401);
+        assert.equal((await upload(code, [["0017", "26:34:55"]])).status, 400);
+        assert.equal((await upload(code, log)).status, 200);
+        assert.equal((await upload(code, log)).status, 401);
+        const next = (await createCode(admin.cookie)).body.code;
+        assert.equal((await upload(next, [["0017", "12:05:10"]])).status, 200);
+        const result = await request("GET", clockPage, undefined, admin.cookie);
+        assert.equal(result.status, 200);
+        assert.equal(result.body.source, "android");
+        assert.equal(result.body.totals.present, 2);
+        assert.equal(result.body.totals.unmatched, 1);
+        assert.equal(result.body.rows[0].employeeName, employee.name);
+        assert.equal(result.body.rows[0].status, "On break");
+        assert.deepEqual(result.body.rows[0].punches, [date + "T08:30:00", date + "T12:05:10"]);
+        assert.equal((await request("GET", clockPage, undefined, staff.cookie)).status, 403);
     });
 
     await t.test("deletion returns only a confirmation and ID, with distinct failure statuses", async () => {
