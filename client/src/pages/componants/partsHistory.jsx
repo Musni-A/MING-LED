@@ -408,7 +408,7 @@ export default function PartsHistoryViewer({ setPartsHistoryViewerOpen }) {
 
   return (
     <main className="min-h-full min-w-0 bg-[#f4f8fc] p-3 text-slate-900 sm:p-5 lg:p-7">
-      <div className="mx-auto max-w-8xl space-y-5">
+      <div className="mx-auto max-w-7xl space-y-5">
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <button

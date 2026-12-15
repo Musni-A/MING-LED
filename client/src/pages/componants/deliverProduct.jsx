@@ -400,7 +400,7 @@ export default function WideTableComponent({
       <style>{styles}</style>
       <Toaster position="top-right" />
 
-      <div className="mx-auto max-w-[1600px] space-y-5">
+      <div className="mx-auto max-w-7xl space-y-5">
         {/* Page header */}
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>

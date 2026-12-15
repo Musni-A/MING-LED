@@ -406,7 +406,7 @@ export default function PartsList({
     <main className="ming-parts min-h-full min-w-full bg-[#f4f8fc] p-3 text-slate-900 sm:p-5 lg:p-8">
       <style>{styles}</style>
 
-      <div className="mx-auto max-w-full space-y-5">
+      <div className="mx-auto max-w-7xl space-y-5">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 className="text-2xl font-semibold tracking-tight text-[#122738] sm:text-3xl">
