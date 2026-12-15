@@ -426,7 +426,7 @@ export default function WideTableComponent({
           </div>
 
           <div className="flex flex-wrap gap-2">
-            {isAdmin && (
+            {/* {isAdmin && (
               <button
                 type="button"
                 className={secondaryButton}
@@ -439,7 +439,7 @@ export default function WideTableComponent({
                 {deleted ? <ArrowLeft size={16} aria-hidden="true" /> : <Trash2 size={16} aria-hidden="true" />}
                 {deleted ? "Active history" : "Deleted movements"}
               </button>
-            )}
+            )} */}
             <button
               type="button"
               className={secondaryButton}

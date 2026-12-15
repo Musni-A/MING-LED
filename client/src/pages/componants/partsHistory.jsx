@@ -407,8 +407,8 @@ export default function PartsHistoryViewer({ setPartsHistoryViewerOpen }) {
   }
 
   return (
-    <main className="min-w-0 bg-[#f4f8fc] p-3 text-slate-900 sm:p-5 lg:p-7">
-      <div className="mx-auto max-w-6xl space-y-5">
+    <main className="min-h-full min-w-0 bg-[#f4f8fc] p-3 text-slate-900 sm:p-5 lg:p-7">
+      <div className="mx-auto max-w-8xl space-y-5">
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <button
@@ -432,7 +432,7 @@ export default function PartsHistoryViewer({ setPartsHistoryViewerOpen }) {
           </div>
 
           <div className="flex flex-wrap gap-2">
-            {isAdmin && (
+            {/* {isAdmin && (
               <button
                 type="button"
                 className={button}
@@ -445,7 +445,7 @@ export default function PartsHistoryViewer({ setPartsHistoryViewerOpen }) {
                 {deleted ? <ArrowLeft size={16} aria-hidden="true" /> : <Trash2 size={16} aria-hidden="true" />}
                 {deleted ? "Active history" : "Deleted movements"}
               </button>
-            )}
+            )} */}
             <button type="button" className={button} onClick={refresh} disabled={loading}>
               <RefreshCw
                 size={16}
