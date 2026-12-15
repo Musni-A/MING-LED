@@ -254,7 +254,7 @@ export default function LightTypeForm({ setTypeShowForm, fetchData }) {
           <motion.button
             type="submit"
             whileTap={reduceMotion || loading ? undefined : { scale: 0.97 }}
-            className={`${buttonClass} bg-gradient-to-r from-[#122738] to-[#2563eb] text-white hover:from-[#183a4d] hover:to-[#1d4ed8]`}
+            className={`${buttonClass} bg-linear-to-r from-[#122738] to-[#2563eb] text-white hover:from-[#183a4d] hover:to-[#1d4ed8]`}
           >
             {loading ? (
               <LoaderCircle size={16} className="motion-safe:animate-spin" aria-hidden="true" />
