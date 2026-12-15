@@ -1,31 +1,28 @@
-import { lazy, Suspense } from "react";
 import { createBrowserRouter, Link, redirect, RouterProvider } from "react-router-dom";
 import { API, checkUser } from "./api/userAPI";
-import { canVisit, clearAccount, homeForRole, saveAccount } from "./pages/commonFun/account";
+import { canVisit, clearAccount, homeForRole, recentAccount, saveAccount } from "./pages/commonFun/account";
+import { pageModules } from "./pages/commonFun/pageModules";
 import LoginPage from "./pages/loginPage";
 import NotFound from "./pages/componants/notFound";
 import ForgotPassword from "./pages/componants/forgotPassword";
 import ResetPassword from "./pages/componants/resetPassword";
 
-const Employee = lazy(() => import("./pages/employee"));
-const Inventory = lazy(() => import("./pages/inventory"));
-const Reports = lazy(() => import("./pages/reports"));
-const Attendance = lazy(() => import("./pages/attendance"));
-const UserProfile = lazy(() => import("./pages/userProfile"));
-const FinishedGoods = lazy(() => import("./pages/finishedGoods"));
-const Dashboard = lazy(() => import("./pages/dashboard"));
-
-// Verify the server session before rendering a role-specific page.
-async function loadAccount(path) {
+async function loadAccount(path, signal) {
   if (path === "/" && localStorage.getItem("loggedIn") !== "true") return null;
+  const recent = recentAccount();
+  if (recent && path !== "/" && path !== "/profile" && canVisit(recent.jobRole, path)) {
+    return recent;
+  }
   try {
-    const { data: user } = await checkUser();
+    const { data: user } = await checkUser(signal);
+    if (signal.aborted) return null;
     saveAccount(user);
     if (!canVisit(user.jobRole, path) || path === "/") {
       return redirect(homeForRole(user.jobRole));
     }
     return user;
   } catch (error) {
+    if (signal.aborted) return null;
     if (error.response?.status !== 401) throw error;
     clearAccount();
     return path === "/" ? null : redirect("/");
@@ -45,31 +42,34 @@ function AccountError() {
   );
 }
 
-function accountPage(path, element) {
-  const loading = <p role="status" className="p-8 text-center text-slate-600">Loading…</p>;
+function accountPage(path) {
   return {
     path,
-    element: <Suspense fallback={loading}>{element}</Suspense>,
-    loader: () => loadAccount(path),
-    hydrateFallbackElement: loading,
+    // Static loaders run in parallel with the page import.
+    ...(path === "/" ? { Component: LoginPage } : {
+      lazy: async () => ({ Component: (await pageModules[path]()).default }),
+    }),
+    loader: ({ request }) => loadAccount(path, request.signal),
+    hydrateFallbackElement: <p role="status" className="p-8 text-center text-slate-600">Loading…</p>,
     errorElement: <AccountError />,
   };
 }
 
 const router = createBrowserRouter([
-  accountPage("/", <LoginPage />),
-  accountPage("/dashboard", <Dashboard />),
-  accountPage("/finishedGoods", <FinishedGoods />),
-  accountPage("/employee", <Employee />),
-  accountPage("/inventory", <Inventory />),
-  accountPage("/reports", <Reports />),
-  accountPage("/attendance", <Attendance />),
-  accountPage("/profile", <UserProfile />),
+  accountPage("/"),
+  ...Object.keys(pageModules).map(accountPage),
   { path: "/registerEmpoloyee", loader: () => redirect("/employee?register=1") },
   { path: "/forgot-password", element: <ForgotPassword /> },
   { path: "/reset-password", element: <ResetPassword /> },
   { path: "*", element: <NotFound /> },
 ]);
+
+// A sign-out, account switch or role change in another tab invalidates this tab's identity.
+window.addEventListener("storage", (event) => {
+  if (event.storageArea === localStorage && [null, "userId", "jobRole"].includes(event.key)) {
+    window.location.reload();
+  }
+});
 
 // A wrong password also returns 401. Redirect only for an expired session.
 API.interceptors.response.use(undefined, (error) => {

@@ -198,6 +198,7 @@ export default function WideTableComponent({
         id: row._id,
         invoice: String(row.invoiceNumber ?? ""),
         distributor: String(row.distributor ?? ""),
+        reason: String(row.reason ?? ""),
         movement: row.arithType,
         date: formatDate(row.createdAt),
         quantities,
@@ -255,8 +256,8 @@ export default function WideTableComponent({
 
       const searchable =
         movement === "sale"
-          ? [row.invoice, row.distributor, row.date]
-          : [row.date];
+          ? [row.invoice, row.distributor, row.date, row.reason]
+          : [row.date, row.reason];
 
       return searchable.some((value) => value.toLowerCase().includes(query));
     });
@@ -302,6 +303,7 @@ export default function WideTableComponent({
       "Distributor",
       "Movement",
       "Date",
+      "Reason",
       ...columns.map((column) =>
         [column.watts, column.typeName].filter(Boolean).join(" - ")
       ),
@@ -314,6 +316,7 @@ export default function WideTableComponent({
       row.distributor,
       row.movement,
       row.date,
+      row.reason,
       ...columns.map((column) => row.quantities.get(column.key) ?? 0),
       row.units,
       Number(row.value.toFixed(2)),
@@ -465,7 +468,7 @@ export default function WideTableComponent({
                 <input
                   type="search"
                   value={search}
-                  placeholder={isSale ? "Invoice, distributor, or date" : "Search by date"}
+                  placeholder={isSale ? "Invoice, distributor, date or reason" : "Date or reason"}
                   className={`${input} pl-10`}
                   onChange={(event) => {
                     setSearch(event.target.value);
@@ -585,6 +588,11 @@ export default function WideTableComponent({
                       >
                         <td className={`${cell} sticky left-0 z-[1] whitespace-nowrap border-r border-slate-200 bg-white font-semibold text-[#122738]`}>
                           {isSale ? row.invoice || "—" : row.date || "—"}
+                          {row.reason && (
+                            <span className="mt-1 block max-w-44 whitespace-normal break-words text-xs font-normal text-slate-600">
+                              {row.reason}
+                            </span>
+                          )}
                         </td>
 
                         {isSale && (

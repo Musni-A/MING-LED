@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 
 import { canVisit, homeForRole } from "./commonFun/account";
+import { preloadPage } from "./commonFun/pageModules";
 import { handleLogout } from "./commonFun/logout";
 import { loggedOut } from "../api/userAPI";
 import BrandLogo from "./brandLogo";
@@ -225,15 +226,17 @@ export default function NavBar({ sidebarOpen, setSidebarOpen }) {
               <li key={path}>
                 <NavLink
                   to={path}
+                  onPointerEnter={preloadPage}
+                  onFocus={preloadPage}
                   onClick={closeDrawer}
-                  className={({ isActive }) =>
+                  className={({ isActive, isPending }) =>
                     `relative flex min-h-11 items-center gap-3 rounded-xl px-3 py-3
                      text-sm font-medium transition-colors motion-reduce:transition-none
                      ${focusStyle}
                      ${
                        isActive
                          ? "text-blue-950"
-                         : "text-slate-200 hover:bg-white/10 hover:text-white"
+                         : isPending ? "bg-white/10 text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"
                      }`
                   }
                 >

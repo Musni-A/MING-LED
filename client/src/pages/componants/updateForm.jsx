@@ -63,9 +63,8 @@ export default function UpdateForm({
         arithType,
       });
       const partsHistoryResponse = await createPartsHistory(response.data);
-      console.log(partsHistoryResponse.data);
       fetchData();
-      toast.success(response.data.message);
+      toast.success(partsHistoryResponse.data.message);
     } catch (error) {
       const errorMessage = error?.response?.data?.message;
       toast.error(errorMessage);
@@ -81,7 +80,7 @@ export default function UpdateForm({
       aria-busy={loading}
       className="space-y-5 p-4 sm:p-6"
     >
-      <div className="rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50/80 to-white p-4">
+      <div className="rounded-2xl border border-blue-100 bg-linear-to-br from-blue-50/80 to-white p-4">
         <p className="text-sm font-semibold text-[#122738]">
           {arithType === "add" ? "Add components" : "Remove components"}
         </p>

@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useLoaderData } from "react-router-dom";
 import {
   AlertTriangle,
+  ArrowRight,
   ChevronLeft,
   ChevronRight,
   Eye,
   History,
   LoaderCircle,
+  Minus,
   Package,
   Pencil,
   Plus,
@@ -23,7 +26,6 @@ import {
   productPriceUpdate,
 } from "../../api/lightAPI";
 import { getLightType } from "../../api/lightTypeAPI";
-import { createFinishingGoodsHistory } from "../../api/finishingGoodsHistory";
 
 const PAGE_SIZE = 12;
 const DEFAULT_MIN_STOCK = 10;
@@ -165,6 +167,36 @@ function Field({ label, children }) {
   );
 }
 
+function DeliveryFields() {
+  return (
+    <>
+      <Field label="Invoice number">
+        <input
+          name="invoiceNumber"
+          className={fieldClass}
+          required
+          maxLength={100}
+          pattern=".*\S.*"
+          title="Enter an invoice number."
+          placeholder="Invoice number"
+        />
+      </Field>
+      <Field label="Distributor">
+        <select name="distributor" required defaultValue="" className={fieldClass}>
+          <option value="">Select distributor</option>
+          {DISTRIBUTORS.map((name) => <option key={name}>{name}</option>)}
+        </select>
+      </Field>
+    </>
+  );
+}
+
+function deliveryDetails(form, operation) {
+  if (operation !== "sale") return {};
+  const data = new FormData(form);
+  return { invoiceNumber: data.get("invoiceNumber").trim(), distributor: data.get("distributor") };
+}
+
 function Modal({ title, wide = false, busy = false, onClose, children }) {
   const dialogRef = useRef(null);
 
@@ -219,6 +251,7 @@ export default function ProductInventory({
   setShowDeliveryHistory,
   showDeliveryHistory = "hidden",
 }) {
+  const canEditPrice = useLoaderData().jobRole === "Admin";
   const [products, setProducts] = useState([]);
   const [lightTypes, setLightTypes] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -238,11 +271,8 @@ export default function ProductInventory({
   const [price, setPrice] = useState("");
   const [operation, setOperation] = useState("restock");
   const [quantity, setQuantity] = useState("");
-  const [reason, setReason] = useState("");
 
   const [bulkQuantities, setBulkQuantities] = useState({});
-  const [invoice, setInvoice] = useState("");
-  const [distributor, setDistributor] = useState("");
 
   // Load products on entry and refresh after a successful update.
   useEffect(() => {
@@ -365,7 +395,6 @@ export default function ProductInventory({
     setPrice(String(product.price ?? 0));
     setOperation("restock");
     setQuantity("");
-    setReason("");
     setFormError("");
     setModal(view);
   }
@@ -373,8 +402,6 @@ export default function ProductInventory({
   function openBulk() {
     setOperation("restock");
     setBulkQuantities({});
-    setInvoice("");
-    setDistributor("");
     setFormError("");
     setModal("bulk");
   }
@@ -399,11 +426,25 @@ export default function ProductInventory({
     setFormError("");
 
     try {
-      await action();
+      const response = await action();
+      if (response?.data?.updated) {
+        // Keep scroll position, search and pagination when updating one row after another.
+        const changed = new Map(response.data.updated.map((product) => [product._id, product]));
+        setProducts((previous) => previous.map((product) =>
+          changed.has(product._id) ? { ...product, ...changed.get(product._id) } : product
+        ));
+      } else {
+        setReloadKey((key) => key + 1);
+      }
       setModal(null);
       toast.success(successMessage);
-      setReloadKey((key) => key + 1);
     } catch (error) {
+      if (error.response?.status === 409) {
+        setReloadKey((key) => key + 1);
+        setModal(null);
+        toast.error(getErrorMessage(error, "Stock changed. Review the inventory and try again."));
+        return;
+      }
       setFormError(getErrorMessage(error, "Could not save changes."));
     } finally {
       savingRef.current = false;
@@ -432,77 +473,57 @@ export default function ProductInventory({
     }, "Product price updated.");
   }
 
+  const isSale = operation === "sale";
+  const current = Number(selected?.quantity ?? 0);
+  const units = Number(quantity);
+  const after = current + (isSale ? -units : units);
+  const validUnits = Number.isSafeInteger(units) && units > 0 && Number.isSafeInteger(after) && after >= 0;
+  const validPrice = price !== "" && Number.isFinite(Number(price)) && Number(price) >= 0;
+  const priceChanged = canEditPrice && Number(price) !== Number(selected?.price ?? 0);
+  const quantityError = isSale && current === 0
+    ? "This product is out of stock. Restock it before recording a sale."
+    : isSale && units > current
+      ? `Only ${current} units are available.`
+      : quantity && !validUnits ? "Enter a positive whole number of units." : "";
+
   function saveSingleStock(event) {
     event.preventDefault();
-
-    const units = Number(quantity);
-    const amount = Number(price);
-
-    if (!Number.isSafeInteger(units) || units < 1) {
-      setFormError("Enter a positive whole number of units.");
-      return;
-    }
-
-    if (operation === "sale" && units > Number(selected.quantity)) {
-      setFormError(`Only ${selected.quantity} units are available.`);
-      return;
-    }
-
-    if (price.trim() === "" || !Number.isFinite(amount) || amount < 0) {
-      setFormError("Enter a valid price.");
-      return;
-    }
-
+    if (!validUnits || !validPrice) return;
+    const form = event.currentTarget;
+    const data = {
+      type: operation,
+      quantity: units,
+      expectedQuantity: current,
+      expectedPrice: selected.price,
+      reason: form.elements.reason.value.trim(),
+      ...(priceChanged ? { price: Number(price) } : {}),
+      ...deliveryDetails(form, operation),
+    };
     runSave(
-      () =>
-        updateProductStock(selected._id, {
-          type: operation,
-          quantity: units,
-          price: amount,
-          reason: reason.trim(),
-        }),
-      "Product stock updated."
+      () => updateProductStock(selected._id, data),
+      `${productLabel(selected)} · ${selected.typeName} — ${units} ${units === 1 ? "unit" : "units"} ${isSale ? "sold" : "added"}.`
     );
   }
 
   function saveBulk(event) {
     event.preventDefault();
-
     if (!changedProducts.length || invalidBulk) {
       setFormError("Check the quantities before applying the movement.");
       return;
     }
-
+    const delivery = deliveryDetails(event.currentTarget, operation);
     const updates = changedProducts.map((product) => ({
-      ...product,
       productId: product._id,
-      watts: product.watts,
-      typeName: product.typeName,
       type: operation,
       quantity: Number(bulkQuantities[product._id]),
-      invoiceNumber: operation === "sale" ? invoice.trim() : "",
+      expectedQuantity: product.quantity,
+      expectedPrice: product.price,
+      ...delivery,
     }));
-
-    runSave(async () => {
-      await createFinishingGoodsHistory(
-        updates,
-        operation === "sale" ? distributor : ""
-      );
-
-      try {
-        await bulkUpdateProducts(updates);
-      } catch {
-        // History succeeded. Close this form to prevent accidental resubmission.
-        const message =
-          "History was recorded, but the stock update could not be confirmed. " +
-          "Check stock and movement history before trying again.";
-
-        setModal(null);
-        setReloadKey((key) => key + 1);
-        toast.error(message, { duration: 9000 });
-        throw new Error(message);
-      }
-    }, `${operation === "sale" ? "Sale" : "Restock"} recorded for ${totalUnits} units.`);
+    runSave(
+      () => bulkUpdateProducts(updates),
+      `${isSale ? "Sale" : "Restock"} recorded for ${totalUnits} units.`
+    );
   }
 
   if (showDeliveryHistory !== "hidden") return null;
@@ -647,9 +668,9 @@ export default function ProductInventory({
           ) : (
             <>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[620px] text-left text-sm">
+                <table className="block w-full text-left text-sm md:table">
                   <caption className="sr-only">Finished goods inventory</caption>
-                  <thead className="bg-slate-50 text-xs text-slate-600">
+                  <thead className="hidden bg-slate-50 text-xs text-slate-600 md:table-header-group">
                     <tr>
                       {["Product", "Stock", "Status", "Unit price", "Actions"].map((heading) => (
                         <th key={heading} scope="col" className="px-4 py-3 font-semibold">
@@ -659,7 +680,7 @@ export default function ProductInventory({
                     </tr>
                   </thead>
 
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="block divide-y divide-slate-100 md:table-row-group">
                     {pageProducts.map((product, index) => {
                       const status = stockStatus(product);
                       const label = productLabel(product);
@@ -668,36 +689,49 @@ export default function ProductInventory({
                         <tr
                           key={product._id}
                           style={{ "--enter-delay": `${index * 20}ms` }}
-                          className="ming-product-row hover:bg-slate-50"
+                          className="ming-product-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-4 hover:bg-slate-50 md:table-row md:p-0"
                         >
-                          <td className="px-4 py-3">
+                          <td className="min-w-0 break-words md:px-4 md:py-3">
                             <div className="font-semibold text-[#122738]">{label}</div>
                             <div className="mt-0.5 text-xs text-slate-500">{product.typeName}</div>
                           </td>
-                          <td className="px-4 py-3 font-semibold tabular-nums">
+                          <td className="col-start-1 row-start-2 font-semibold tabular-nums md:px-4 md:py-3">
+                            <span className="mr-2 text-xs font-normal text-slate-500 md:hidden">Stock</span>
                             {product.quantity}
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="col-start-2 row-start-1 text-right md:px-4 md:py-3 md:text-left">
                             <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${status.color}`}>
                               {status.label}
                             </span>
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+                          <td className="text-right tabular-nums md:whitespace-nowrap md:px-4 md:py-3 md:text-left">
                             {currency.format(product.price ?? 0)}
+                            <span className="text-xs text-slate-500 md:hidden"> / unit</span>
                           </td>
-                          <td className="px-4 py-2">
-                            <div className="flex gap-1">
+                          <td className="col-span-2 md:px-4 md:py-2">
+                            <div className="flex items-center gap-1">
                               <button
-                                className={iconButton}
-                                aria-label={`Edit price for ${label}`}
-                                title="Edit price"
-                                onClick={() => openProduct(product, "price")}
+                                type="button"
+                                className={`${buttonClass} flex-1 whitespace-nowrap bg-blue-50 text-blue-800 hover:bg-blue-100 md:flex-none`}
+                                aria-label={`Update stock for ${label} ${product.typeName}`}
+                                onClick={() => openProduct(product, "stock")}
                               >
-                                <Pencil size={16} aria-hidden="true" />
+                                <RefreshCw size={15} aria-hidden="true" />
+                                Update stock
                               </button>
+                              {canEditPrice && (
+                                <button
+                                  className={iconButton}
+                                  aria-label={`Edit price for ${label} ${product.typeName}`}
+                                  title="Edit price"
+                                  onClick={() => openProduct(product, "price")}
+                                >
+                                  <Pencil size={16} aria-hidden="true" />
+                                </button>
+                              )}
                               <button
                                 className={iconButton}
-                                aria-label={`View details for ${label}`}
+                                aria-label={`View details for ${label} ${product.typeName}`}
                                 title="View product details"
                                 onClick={() => openProduct(product, "details")}
                               >
@@ -814,66 +848,111 @@ export default function ProductInventory({
           onClose={closeModal}
         >
           <form onSubmit={modal === "price" ? savePrice : saveSingleStock}>
-            <fieldset disabled={busy} className="space-y-4 p-5">
-              <div className="rounded-xl bg-slate-50 p-3">
-                <p className="font-semibold">
-                  {productLabel(selected)} · {selected.typeName}
-                </p>
-                <p className="mt-1 text-xs text-slate-600">
-                  Current stock: {selected.quantity} {selected.unit || "units"}
-                </p>
+            <fieldset disabled={busy} className="min-w-0 space-y-4 p-4 sm:p-5">
+              <div className="flex items-center gap-3">
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-800">
+                  <Package size={22} aria-hidden="true" />
+                </span>
+                <div className="min-w-0 break-words">
+                  <h3 className="font-semibold text-[#122738]">{productLabel(selected)} · {selected.typeName}</h3>
+                  <p className="text-sm text-slate-600">
+                    {modal === "price" ? `${current} units in stock` : `${currency.format(selected.price ?? 0)} per unit`}
+                  </p>
+                </div>
               </div>
 
               {modal === "stock" && (
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="Movement">
-                    <select
-                      className={fieldClass}
-                      value={operation}
-                      onChange={(event) => setOperation(event.target.value)}
-                    >
-                      <option value="restock">Restock</option>
-                      <option value="sale">Sale</option>
-                    </select>
-                  </Field>
+                <>
+                  <div role="group" aria-label="Movement type" className="grid grid-cols-2 rounded-xl bg-slate-100 p-1">
+                    {["restock", "sale"].map((type) => (
+                      <button
+                        key={type}
+                        type="button"
+                        aria-pressed={operation === type}
+                        onClick={() => setOperation(type)}
+                        className={`ming-button flex min-h-11 items-center justify-center gap-2 rounded-lg text-sm font-semibold
+                          ${operation === type ? "bg-white text-blue-800 shadow-sm" : "text-slate-600 hover:text-blue-800"}`}
+                      >
+                        {type === "sale" ? <Minus size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
+                        {type === "sale" ? "Sale" : "Restock"}
+                      </button>
+                    ))}
+                  </div>
 
-                  <Field label="Quantity">
-                    <input
-                      required
-                      type="number"
-                      min="1"
-                      step="1"
-                      max={operation === "sale" ? selected.quantity : undefined}
-                      value={quantity}
-                      onChange={(event) => setQuantity(event.target.value)}
-                      className={fieldClass}
-                    />
-                  </Field>
-                </div>
+                  <div>
+                    <label htmlFor="stock-quantity" className="mb-1.5 block text-sm font-medium text-slate-700">
+                      {isSale ? "Units to sell" : "Units to add"}
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <button type="button" aria-label="Decrease quantity" className={`${iconButton} border border-slate-300`}
+                        disabled={units <= 1} onClick={() => setQuantity(String(units - 1))}>
+                        <Minus size={18} aria-hidden="true" />
+                      </button>
+                      <input
+                        id="stock-quantity"
+                        required
+                        type="number"
+                        inputMode="numeric"
+                        min="1"
+                        step="1"
+                        max={isSale ? current : undefined}
+                        placeholder="0"
+                        value={quantity}
+                        aria-invalid={Boolean(quantityError)}
+                        aria-describedby={quantityError ? "stock-error" : undefined}
+                        onChange={(event) => setQuantity(event.target.value)}
+                        className={`${fieldClass} min-w-0 text-center font-semibold tabular-nums`}
+                      />
+                      <button type="button" aria-label="Increase quantity" className={`${iconButton} border border-slate-300`}
+                        disabled={isSale && units >= current} onClick={() => setQuantity(String(units + 1))}>
+                        <Plus size={18} aria-hidden="true" />
+                      </button>
+                    </div>
+                    {quantityError && <p id="stock-error" role="alert" className="mt-2 text-sm text-rose-700">{quantityError}</p>}
+                  </div>
+
+                  {isSale && (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <DeliveryFields />
+                    </div>
+                  )}
+                </>
               )}
 
-              <Field label="Unit price (LKR)">
-                <input
-                  required
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  className={fieldClass}
-                  value={price}
-                  onChange={(event) => setPrice(event.target.value)}
-                />
-              </Field>
+              <div className={modal === "stock" && canEditPrice ? "grid gap-3 sm:grid-cols-2" : ""}>
+                {canEditPrice && (
+                  <Field label="Unit price (LKR)">
+                    <input required type="number" min="0" step="0.01" className={fieldClass}
+                      value={price} onChange={(event) => setPrice(event.target.value)} />
+                  </Field>
+                )}
+                {modal === "stock" && (
+                  <Field label="Reason (optional)">
+                    <input name="reason" maxLength={250} className={fieldClass}
+                      placeholder={isSale ? "e.g. Customer order" : "e.g. Production batch"} />
+                  </Field>
+                )}
+              </div>
 
               {modal === "stock" && (
-                <Field label="Reason (optional)">
-                  <textarea
-                    rows={2}
-                    className={fieldClass}
-                    value={reason}
-                    onChange={(event) => setReason(event.target.value)}
-                    placeholder="e.g. Supplier delivery"
-                  />
-                </Field>
+                <div aria-live="polite" className="rounded-xl border border-blue-100 bg-blue-50/60 p-4 text-sm">
+                  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 tabular-nums">
+                    <div className="min-w-0">
+                      <p className="text-slate-600">Current stock</p>
+                      <p className="break-words text-xl font-semibold text-[#122738]">{current}</p>
+                    </div>
+                    <ArrowRight size={18} className="text-slate-400" aria-hidden="true" />
+                    <div className="min-w-0 text-right">
+                      <p className="text-slate-600">{isSale ? "After sale" : "After restock"}</p>
+                      <p className="break-words text-xl font-semibold text-blue-800">{validUnits ? after : "—"}</p>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex flex-wrap justify-between gap-1 border-t border-blue-100 pt-3">
+                    <span className="text-slate-600">{isSale ? "Sale total" : "Value added"}</span>
+                    <strong className="break-words tabular-nums">{validUnits && validPrice ? currency.format(units * Number(price)) : "—"}</strong>
+                  </div>
+                  {priceChanged && validPrice && <p className="mt-2 text-blue-800">This will also update the unit price to {currency.format(Number(price))}.</p>}
+                </div>
               )}
 
               {formError && (
@@ -886,9 +965,9 @@ export default function ProductInventory({
                 <button type="button" className={secondaryButton} onClick={closeModal}>
                   Cancel
                 </button>
-                <button type="submit" className={primaryButton}>
+                <button type="submit" className={primaryButton} disabled={busy || !validPrice || (modal === "stock" && !validUnits)}>
                   {busy && <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />}
-                  {busy ? "Saving…" : modal === "price" ? "Save price" : "Save movement"}
+                  {busy ? "Saving…" : modal === "price" ? "Save price" : isSale ? "Record sale" : "Apply restock"}
                 </button>
               </div>
             </fieldset>
@@ -913,32 +992,7 @@ export default function ProductInventory({
                   </select>
                 </Field>
 
-                {operation === "sale" && (
-                  <>
-                    <Field label="Invoice number">
-                      <input
-                        className={fieldClass}
-                        value={invoice}
-                        onChange={(event) => setInvoice(event.target.value)}
-                      />
-                    </Field>
-
-                    <Field label="Distributor">
-                      <select
-                        className={fieldClass}
-                        value={distributor}
-                        onChange={(event) => setDistributor(event.target.value)}
-                      >
-                        <option value="">Select distributor</option>
-                        {DISTRIBUTORS.map((name) => (
-                          <option key={name} value={name}>
-                            {name}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                  </>
-                )}
+                {isSale && <DeliveryFields />}
               </div>
 
               <div className="flex flex-wrap items-end gap-2">

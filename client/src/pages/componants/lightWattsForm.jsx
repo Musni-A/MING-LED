@@ -163,7 +163,7 @@ export default function LightWatts({
           aria-label="Close watt variant form"
           className="grid h-11 w-11 shrink-0 place-items-center rounded-xl
             text-slate-200 hover:bg-white/10 hover:text-white
-            focus-visible:outline focus-visible:outline-2
+            focus-visible:outline-2
             focus-visible:outline-offset-2 focus-visible:outline-white
             disabled:opacity-50"
         >
@@ -257,7 +257,7 @@ export default function LightWatts({
                       gap-3 rounded-xl border border-slate-200 bg-slate-50
                       p-2.5 sm:grid-cols-[minmax(0,1fr)_8rem]"
                   >
-                    <span className="min-w-0 break-words pl-1 text-sm font-medium text-slate-800">
+                    <span className="min-w-0 wrap-words pl-1 text-sm font-medium text-slate-800">
                       {part.partsName || `Part ${index + 1}`}
                     </span>
 
@@ -300,7 +300,7 @@ export default function LightWatts({
             type="submit"
             disabled={loading || !formData.typeName || !formData.watts.trim()}
             whileTap={reduceMotion || loading ? undefined : { scale: 0.97 }}
-            className={`${buttonClass} bg-gradient-to-r from-[#122738] to-[#2563eb] text-white hover:from-[#183a4d] hover:to-[#1d4ed8]`}
+            className={`${buttonClass} bg-linear-to-r from-[#122738] to-[#2563eb] text-white hover:from-[#183a4d] hover:to-[#1d4ed8]`}
           >
             {loading ? (
               <LoaderCircle

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { Bell, ChevronRight, Menu } from "lucide-react";
+import { preloadPage } from "./commonFun/pageModules";
 
 const PAGE_TITLES = {
   employee: "Employees",
@@ -115,6 +116,8 @@ export default function TopBar({
 
         <NavLink
           to="/profile"
+          onPointerEnter={preloadPage}
+          onFocus={preloadPage}
           aria-labelledby={profileLabelId}
           className={({ isActive }) =>
             `flex min-h-11 items-center gap-2.5 rounded-xl p-1.5

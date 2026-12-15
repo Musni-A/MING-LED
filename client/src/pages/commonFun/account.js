@@ -21,7 +21,18 @@ export function canVisit(role, path) {
   return role === "Admin" || path === "/profile" || path === homeForRole(role);
 }
 
+// Only reuse the identity and role received from the server in this tab.
+// Reloads must verify the cookie, even if localStorage still has a role.
+let recentIdentity = null;
+let expiresAt = 0;
+
+export function recentAccount() {
+  return performance.now() < expiresAt ? recentIdentity : null;
+}
+
 export function saveAccount(user) {
+  recentIdentity = { _id: user._id, jobRole: user.jobRole };
+  expiresAt = performance.now() + 30_000;
   localStorage.setItem("name", user.name);
   localStorage.setItem("jobRole", user.jobRole);
   localStorage.setItem("loggedIn", "true");
@@ -31,6 +42,8 @@ export function saveAccount(user) {
 }
 
 export function clearAccount() {
+  recentIdentity = null;
+  expiresAt = 0;
   for (const key of ["loggedIn", "userDepartment", "jobRole", "userId", "name", "userName", "imageUrl"]) {
     localStorage.removeItem(key);
   }

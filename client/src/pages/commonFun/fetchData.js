@@ -26,12 +26,9 @@ export const fetchLightWattsData = async (setLightWatts, toast) => {
 };
 
 export const fetchFinishingGoodsHistoryData = async (setLightWatts, toast, setFinishingGoodsHistory) => {
-    try {
-      const res = await getFinishingGoodsHistory();
-      await fetchLightWattsData(setLightWatts, toast);
-      setFinishingGoodsHistory(res.data);
-    } catch (err) {
-      console.error("Error fetching finishing goods history:", err);
-      toast.error("Failed to load delivery history");
-    }
+  const [history] = await Promise.all([
+    getFinishingGoodsHistory(),
+    fetchLightWattsData(setLightWatts, toast),
+  ]);
+  setFinishingGoodsHistory(history.data);
 };

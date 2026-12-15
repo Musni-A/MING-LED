@@ -49,38 +49,6 @@ function getErrorMessage(error) {
   );
 }
 
-async function fetchSummaryData() {
-  const [productResult, typeResult, userResult, attendanceResult] = await Promise.allSettled([
-    getLightWatts(),
-    getLightType(),
-    getAllUsers(),
-    getAttendance(getToday()),
-  ]);
-  const errors = {};
-
-  if (productResult.status === "rejected") {
-    errors.products = getErrorMessage(productResult.reason);
-  }
-  if (typeResult.status === "rejected") {
-    errors.parts = getErrorMessage(typeResult.reason);
-  }
-  if (userResult.status === "rejected") {
-    errors.users = getErrorMessage(userResult.reason);
-  }
-  if (attendanceResult.status === "rejected") {
-    errors.attendance = getErrorMessage(attendanceResult.reason);
-  }
-
-  return {
-    products: productResult.status === "fulfilled" ? productResult.value.data : null,
-    types: typeResult.status === "fulfilled" ? typeResult.value.data : null,
-    users: userResult.status === "fulfilled" ? userResult.value.data : null,
-    attendance:
-      attendanceResult.status === "fulfilled" ? attendanceResult.value.data : null,
-    errors,
-  };
-}
-
 function SummaryCard({ label, value, detail, icon: Icon, tone }) {
   return (
     <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-900/[0.03]">
@@ -121,33 +89,37 @@ export default function Dashboard() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [partsSearch, setPartsSearch] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [products, setProducts] = useState(null);
-  const [types, setTypes] = useState(null);
-  const [users, setUsers] = useState(null);
-  const [attendance, setAttendance] = useState(null);
+  const [summary, setSummary] = useState({});
   const [errors, setErrors] = useState({});
+  const { products, types, users, attendance } = summary;
+  const partsLoading = products === undefined || types === undefined;
+  const loading = partsLoading || users === undefined || attendance === undefined;
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
 
-    fetchSummaryData().then((summary) => {
-      if (!active) return;
-      setProducts(summary.products);
-      setTypes(summary.types);
-      setUsers(summary.users);
-      setAttendance(summary.attendance);
-      setErrors(summary.errors);
-      setLoading(false);
-    });
+    // The time clock may take seconds to respond. Render each section as it arrives.
+    async function load(key, request) {
+      try {
+        const { data } = await request;
+        if (!signal.aborted) setSummary((previous) => ({ ...previous, [key]: data }));
+      } catch (error) {
+        if (signal.aborted) return;
+        setErrors((previous) => ({ ...previous, [key]: getErrorMessage(error) }));
+        setSummary((previous) => ({ ...previous, [key]: null }));
+      }
+    }
 
-    return () => {
-      active = false;
-    };
+    load("products", getLightWatts(signal));
+    load("types", getLightType(signal));
+    load("users", getAllUsers(signal));
+    load("attendance", getAttendance(getToday(), signal));
+    return () => controller.abort();
   }, [refreshKey]);
 
   function refreshSummary() {
-    setLoading(true);
+    setSummary({});
     setErrors({});
     setRefreshKey((key) => key + 1);
   }
@@ -279,14 +251,14 @@ export default function Dashboard() {
             >
               <SummaryCard
                 label="Product models"
-                value={loading ? "…" : products ? products.length : "—"}
+                value={products === undefined ? "…" : products ? products.length : "—"}
                 detail="Finished LED models in the catalogue"
                 icon={PackageCheck}
                 tone="bg-blue-50 text-blue-700"
               />
               <SummaryCard
                 label="Units in stock"
-                value={loading ? "…" : stockSummary ? number.format(stockSummary.totalUnits) : "—"}
+                value={products === undefined ? "…" : stockSummary ? number.format(stockSummary.totalUnits) : "—"}
                 detail={
                   stockSummary
                     ? `${currency.format(stockSummary.totalValue)} stock value`
@@ -297,7 +269,7 @@ export default function Dashboard() {
               />
               <SummaryCard
                 label="Employees"
-                value={loading ? "…" : users ? number.format(users.length) : "—"}
+                value={users === undefined ? "…" : users ? number.format(users.length) : "—"}
                 detail={
                   errors.users
                     ? `Could not load employees: ${errors.users}`
@@ -308,7 +280,7 @@ export default function Dashboard() {
               />
               <SummaryCard
                 label="Present today"
-                value={loading ? "…" : attendance?.totals?.present ?? "—"}
+                value={attendance === undefined ? "…" : attendance?.totals?.present ?? "—"}
                 detail={
                   errors.attendance
                     ? `Could not load attendance: ${errors.attendance}`
@@ -321,7 +293,7 @@ export default function Dashboard() {
               />
               <SummaryCard
                 label="Tracked parts"
-                value={loading ? "…" : partsSummary ? number.format(partsSummary.trackedParts) : "—"}
+                value={partsLoading ? "…" : partsSummary ? number.format(partsSummary.trackedParts) : "—"}
                 detail={
                   errors.parts || errors.products
                     ? `Could not load parts inventory: ${errors.parts || errors.products}`
@@ -348,7 +320,7 @@ export default function Dashboard() {
                   <PackageCheck size={20} className="text-blue-700" aria-hidden="true" />
                 </div>
                 <DataMessage
-                  loading={loading}
+                  loading={products === undefined}
                   error={errors.products}
                   empty={products?.length === 0 ? "No finished goods have been added yet." : null}
                 >
@@ -394,7 +366,7 @@ export default function Dashboard() {
                   <AlertTriangle size={20} className="text-amber-600" aria-hidden="true" />
                 </div>
                 <DataMessage
-                  loading={loading}
+                  loading={products === undefined}
                   error={errors.products}
                   empty={stockSummary?.lowStock.length === 0 ? "All products are above their minimum stock level." : null}
                 >
@@ -472,7 +444,7 @@ export default function Dashboard() {
                 </header>
 
                 <DataMessage
-                  loading={loading}
+                  loading={partsLoading}
                   error={errors.products || errors.parts}
                   empty={
                     partsSummary?.rows.length === 0

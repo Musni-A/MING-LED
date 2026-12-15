@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 const finishingGoodsHistorySchema = new mongoose.Schema({
   invoiceNumber: { type: String },      // ✅ String (not string)
   distributor: { type: String },        // ✅ String
+  reason: { type: String, trim: true, maxlength: 250 },
   arithType: { type: String, required: true },          // ✅ String
   products: [
     {
