@@ -4,7 +4,6 @@ import MongoStore from 'connect-mongo';
 import cors from 'cors';
 import session from 'express-session';
 import compression from 'compression';
-import cookieParser from 'cookie-parser';
 
 import { allowedOrigins, cookieOptions, sessionLifetimeSeconds, sessionName } from './config.mjs';
 import userRouter from './routes/users.mjs';
@@ -23,7 +22,6 @@ export function createApp() {
     app.use('/api/attendance/android-sync', express.json({ limit: '1mb' }));
     app.use(express.json());
     app.use(compression());
-    app.use(cookieParser());
 
     app.use(session({
         name: sessionName,
