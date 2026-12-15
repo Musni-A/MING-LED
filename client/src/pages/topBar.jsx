@@ -1,15 +1,16 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { Bell, ChevronRight, Menu } from "lucide-react";
+import { subscribeAccount } from "./commonFun/account";
 import { preloadPage } from "./commonFun/pageModules";
 
 const PAGE_TITLES = {
+  dashboard: "Dashboard",
   employee: "Employees",
   attendance: "Attendance",
   finishedGoods: "Finished goods",
   inventory: "Parts inventory",
   reports: "Reports",
-  settings: "Device sync",
   profile: "My profile",
 };
 
@@ -38,10 +39,13 @@ export default function TopBar({
 }) {
   const { pathname } = useLocation();
   const [profileLabelId] = useState(() => "topbar-profile-label");
-
-  const userName = localStorage.getItem("name")?.trim() || "User";
-  const jobRole = localStorage.getItem("jobRole");
-  const imageUrl = localStorage.getItem("imageUrl") || "";
+  const accountVersion = useSyncExternalStore(
+    subscribeAccount,
+    () => `${localStorage.getItem("name") ?? ""}|${localStorage.getItem("jobRole") ?? ""}|${localStorage.getItem("imageUrl") ?? ""}`,
+    () => ""
+  );
+  const [rawName, jobRole, imageUrl] = accountVersion.split("|");
+  const userName = rawName?.trim() || "User";
   const roleLabel = ROLE_LABELS[jobRole] || jobRole || "Account";
 
   const section = pathname.split("/")[1];
@@ -137,7 +141,7 @@ export default function TopBar({
             {imageUrl ? (
               <img
                 src={imageUrl}
-                alt="Profile"
+                alt=""
                 className="h-full w-full rounded-full object-cover"
               />
             ) : (

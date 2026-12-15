@@ -166,10 +166,13 @@ export default function Dashboard() {
     );
     const rows = products.flatMap((variant) => {
       const recipe = recipes.get(variant.typeName) || [];
+      const stockParts = Array.isArray(variant.parts) ? variant.parts : [];
       return recipe.map((part, index) => {
+        const matchedPart =
+          stockParts.find((item) => item?.partsName === part.partsName) ?? stockParts[index];
         const available = Math.max(
           0,
-          Number(variant.parts?.[index]?.quantity) || 0,
+          Number(matchedPart?.quantity) || 0,
         );
         const required = Math.max(0, Number(part.quantity) || 0) || 1;
         return {
@@ -295,8 +298,8 @@ export default function Dashboard() {
                 label="Tracked parts"
                 value={partsLoading ? "…" : partsSummary ? number.format(partsSummary.trackedParts) : "—"}
                 detail={
-                  errors.parts || errors.products
-                    ? `Could not load parts inventory: ${errors.parts || errors.products}`
+                  errors.types || errors.products
+                    ? `Could not load parts inventory: ${errors.types || errors.products}`
                     : partsSummary
                       ? `${partsSummary.lowStockCount} part/model rows support fewer than 10 buildable units`
                       : "Component inventory by product variant"
@@ -445,7 +448,7 @@ export default function Dashboard() {
 
                 <DataMessage
                   loading={partsLoading}
-                  error={errors.products || errors.parts}
+                  error={errors.products || errors.types}
                   empty={
                     partsSummary?.rows.length === 0
                       ? "No component inventory has been configured yet."

@@ -127,11 +127,14 @@ router.post("/register", isAuthenticated, requireRoles("Admin"), registration, a
     res.status(201).json(result);
 });
 
-router.get("/users", isAuthenticated, async (req, res) => {
+router.get("/users", isAuthenticated, requireRoles("Admin"), async (req, res) => {
     res.json(await User.find({ deactivatedAt: null }).select(directoryFields));
 });
 
 router.get("/users/:id", isAuthenticated, async (req, res) => {
+    if (req.user.jobRole !== "Admin" && req.user.id !== req.params.id) {
+        return res.status(403).json({ message: "You do not have permission to view this account." });
+    }
     const user = await User.findOne({ _id: req.params.id, deactivatedAt: null }).select(directoryFields);
     if (!user) return res.status(404).json({ message: "User not found." });
     res.json(user);

@@ -19,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 
-import { canVisit, homeForRole } from "./commonFun/account";
+import { canVisit, homeForRole, subscribeAccount } from "./commonFun/account";
 import { preloadPage } from "./commonFun/pageModules";
 import { handleLogout } from "./commonFun/logout";
 import { loggedOut } from "../api/userAPI";
@@ -123,9 +123,14 @@ export default function NavBar({ sidebarOpen, setSidebarOpen }) {
     ? { duration: 0 }
     : { type: "spring", stiffness: 240, damping: 29, mass: 0.85 };
 
-  const userName = localStorage.getItem("name")?.trim() || "User";
-  const department = localStorage.getItem("userDepartment") || "Guest";
-  const jobRole = localStorage.getItem("jobRole");
+  const accountSnapshot = useSyncExternalStore(
+    subscribeAccount,
+    () => `${localStorage.getItem("name") ?? ""}|${localStorage.getItem("userDepartment") ?? ""}|${localStorage.getItem("jobRole") ?? ""}`,
+    () => ""
+  );
+  const [rawName, rawDepartment, jobRole] = accountSnapshot.split("|");
+  const userName = rawName?.trim() || "User";
+  const department = rawDepartment || "Guest";
 
   const visibleItems = MENU.filter((item) => canVisit(jobRole, item.path));
   const drawerOpen = !desktop && sidebarOpen;

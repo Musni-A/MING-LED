@@ -1,117 +1,100 @@
 import { Router } from 'express';
+import { isObjectIdOrHexString } from 'mongoose';
 import { PartsHistory } from '../mongoose/schema/partsHistory.mjs';
 import { isAuthenticated, requireRoles } from '../middleware/auth.mjs';
+import { isValidCalendarDate, parseMovementDate } from '../util/movementDate.mjs';
+import { PartsMovementError, reversePartsMovement } from '../util/partsMovements.mjs';
 
 const router = Router();
+const partsAccess = [isAuthenticated, requireRoles('Admin', 'Component-parts-SK')];
+const adminAccess = [isAuthenticated, requireRoles('Admin')];
 
-router.post('/createPartsHistory', isAuthenticated, requireRoles("Admin", "Component-parts-SK", "Finishing-goods-SK"), async (req, res) => {
+// Older clients post the PATCH response back here. Confirm the existing movement
+// without creating duplicate history or trusting quantities supplied by the browser.
+router.post('/createPartsHistory', ...partsAccess, async (req, res) => {
+    const { date, error } = parseMovementDate(req.body?.date);
+    if (error) return res.status(400).json({ success: false, message: error });
+    const id = req.body?.movementId;
+    if (!isObjectIdOrHexString(id)) {
+        return res.status(400).json({ success: false, message: 'Use a saved parts movement.' });
+    }
+    const data = await PartsHistory.findOne({ date, 'partsOfWatts._id': id }).lean();
+    if (!data) return res.status(404).json({ success: false, message: 'Parts movement not found.' });
+    res.json({ success: true, message: 'Parts inventory updated.', data });
+});
+
+function changeMovement(restore) {
+    return async (req, res) => {
+        const { id } = req.params;
+        if (!isObjectIdOrHexString(id)) {
+            return res.status(400).json({ success: false, message: 'Choose a valid parts movement.' });
+        }
+        try {
+            const result = await reversePartsMovement({
+                id, revision: req.body?.revision, restore, userId: req.user._id,
+            });
+            res.json({ success: true, ...result });
+        } catch (error) {
+            if (error instanceof PartsMovementError) {
+                return res.status(error.status).json({ success: false, message: error.message });
+            }
+            console.error('Parts history change failed.', error.name);
+            res.status(500).json({ success: false, message: 'Check parts inventory and history before retrying.' });
+        }
+    };
+}
+
+router.delete('/parts-history/:id', ...adminAccess, changeMovement(false));
+router.post('/parts-history/:id/restore', ...adminAccess, changeMovement(true));
+
+// Static paths must come before /:date.
+router.get('/parts-history/deleted', ...adminAccess, async (_req, res) => {
+    const days = await PartsHistory.find({ 'deletedMovements.0': { $exists: true } })
+        .select('date +deletedMovements').lean();
+    const movements = days.flatMap((day) => day.deletedMovements.map(({ _id, movement, deletedAt }) => ({
+        ...movement, _id, date: day.date, deletedAt,
+    })));
+    movements.sort((a, b) => b.deletedAt - a.deletedAt);
+    res.json({ success: true, data: { partsOfWatts: movements } });
+});
+
+router.get('/parts-history/dates', ...partsAccess, async (_req, res) => {
     try {
-        const { body } = req;
-        const { watts, typeName, price } = body.data;
-        const { changedQuantity, operation: arithType } = body.summary;
-        
-        const today = new Date().toISOString().split('T')[0];
-        
-        if(arithType == 'add'){
-            changedQuantity.forEach(part => {
-                part.quantity = part.add;
-                delete part.add;
-            });
-        }
-        else if(arithType == 'subtract'){
-            changedQuantity.forEach(part => {
-                part.quantity = part.subtract;
-                delete part.subtract;
-            });
-        }
-        
-        // Find or create document for today
-        let record = await PartsHistory.findOne({ date: today });
-        
-        if (!record) {
-            // Create new document for today
-            record = new PartsHistory({ date: today, partsOfWatts: [] });
-        }
-        
-        // Find if watt with SAME arithType exists
-        const wattIndex = record.partsOfWatts.findIndex(
-            item => item.watts === watts && 
-                    item.typeName === typeName && 
-                    item.arithType === arithType  // ← Added arithType check
-        );
-        
-        if (wattIndex !== -1) {
-            // UPDATE existing watt (old + new) - SAME arithType
-            const existingWatt = record.partsOfWatts[wattIndex];
-            
-            changedQuantity.forEach(newPart => {
-                const existingPart = existingWatt.parts.find(p => p.partsName === newPart.partsName);
-                if (existingPart) {
-                    existingPart.quantity += newPart.quantity;  // OLD + NEW
-                } else {
-                    existingWatt.parts.push(newPart);
-                }
-            });
-            
-            existingWatt.price = price;
-            
-        } else {
-            // ADD new watt - DIFFERENT arithType or new watt
-            record.partsOfWatts.push({
-                watts,
-                typeName,
-                price,
-                arithType,  // ← Added arithType field
-                parts: changedQuantity
-            });
-        }
-        
-        await record.save();
-        
+        const dates = await PartsHistory.find({ 'partsOfWatts.0': { $exists: true } }, 'date').sort({ date: -1 }).lean();
         res.json({
             success: true,
-            message: wattIndex !== -1 ? 'Updated (old + new)' : 'Added new watt',
-            action: wattIndex !== -1 ? 'updated' : 'added',
-            data: record
+            dates: dates.map((d) => d.date),
         });
-        
-    } catch (err) {
-        res.status(400).json({
+    } catch {
+        res.status(500).json({
             success: false,
-            message: err.message
+            message: 'Could not load recorded dates.',
         });
     }
 });
 
-router.get('/parts-history/:date', isAuthenticated, async (req, res) => {
+router.get('/parts-history/:date', ...partsAccess, async (req, res) => {
     try {
         const { date } = req.params;
-        const data = await PartsHistory.findOne({ date: date });
-        
-        res.json({
-            success: true,
-            data: data || { date: date, partsOfWatts: [] }
-        });
-    } catch (error) {
-        res.status(500).json({
-            success: false,
-            message: error.message
-        });
-    }
-});
+        if (!isValidCalendarDate(date)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Choose a valid date in YYYY-MM-DD format.',
+            });
+        }
 
-// Get all available dates
-router.get('/parts-history/dates', isAuthenticated, async (req, res) => {
-    try {
-        const dates = await PartsHistory.find({}, 'date').sort({ date: -1 });
+        const days = await PartsHistory.find({ date }).lean();
+        const partsOfWatts = days.flatMap((day) =>
+            day.partsOfWatts.map((row) => ({ ...row, revision: day.__v ?? 0 }))
+        );
         res.json({
             success: true,
-            dates: dates.map(d => d.date)
+            data: { ...days[0], date: days[0]?.date ?? date, partsOfWatts },
         });
-    } catch (error) {
+    } catch {
         res.status(500).json({
             success: false,
-            message: error.message
+            message: 'Could not load parts history.',
         });
     }
 });

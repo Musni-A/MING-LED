@@ -2,19 +2,19 @@ import { getAllUsers } from "../../api/userAPI"
 import { getLightWatts } from "../../api/lightAPI";
 import { getFinishingGoodsHistory } from "../../api/finishingGoodsHistory";
 
-export const fetchUserData = async (setLoading, setUsers, toast) =>{
-    getAllUsers()
-      .then((res) => {
-        setUsers(res.data);
-        setLoading(false);
-      })
-      .catch((err) => {
-        const errorMessage = err?.response?.data?.message || err?.message || "Failed to fetch users";
-        toast.error(errorMessage);
-        setLoading(false);
-        console.error("Error fetching users:", err);
-      });
-}
+export const fetchUserData = async (setLoading, setUsers, toast) => {
+  try {
+    const res = await getAllUsers();
+    setUsers(res.data);
+  } catch (err) {
+    const errorMessage = err?.response?.data?.message || err?.message || "Failed to fetch users";
+    toast.error(errorMessage);
+    console.error("Error fetching users:", err);
+    throw err;
+  } finally {
+    setLoading(false);
+  }
+};
 
 export const fetchLightWattsData = async (setLightWatts, toast) => {
   try {
@@ -25,9 +25,9 @@ export const fetchLightWattsData = async (setLightWatts, toast) => {
   }
 };
 
-export const fetchFinishingGoodsHistoryData = async (setLightWatts, toast, setFinishingGoodsHistory) => {
+export const fetchFinishingGoodsHistoryData = async (setLightWatts, toast, setFinishingGoodsHistory, deleted = false) => {
   const [history] = await Promise.all([
-    getFinishingGoodsHistory(),
+    getFinishingGoodsHistory(deleted),
     fetchLightWattsData(setLightWatts, toast),
   ]);
   setFinishingGoodsHistory(history.data);

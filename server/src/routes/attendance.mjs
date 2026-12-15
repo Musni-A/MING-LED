@@ -158,9 +158,21 @@ router.post("/attendance/android-sync", limit, async (req, res) => {
 });
 
 function savedSummary(date, timeZone, rows) {
+    if (!rows.length) {
+        return attendanceSummary(date, timeZone, [], "saved", new Date());
+    }
     const latest = rows.reduce((a, b) => a.updatedAt > b.updatedAt ? a : b);
     const source = rows.some((row) => row.source === "android") ? "android" : "saved";
     return attendanceSummary(date, latest.timeZone || timeZone, rows, source, latest.updatedAt);
+}
+
+async function closeDeviceClient(client) {
+    if (!client) return;
+    try {
+        await client.disconnect?.();
+    } catch {
+        // Ignore teardown failures after a timeout or network drop.
+    }
 }
 
 async function readClock({ deviceIp, devicePort }) {
@@ -202,8 +214,10 @@ router.get("/attendance", admin, async (req, res) => {
     try {
         clock = await readOnce(deviceSettings());
     } catch (error) {
+        const client = deviceClient;
         deviceClient = null;
         deviceConnection = null;
+        void closeDeviceClient(client);
         if (saved.length) return res.json(savedSummary(date, timeZone, saved));
         return res.status(error.statusCode || 502).json({
             message: "The server can't reach the clock and no punches are saved for this date. Sync from Android on the clock's Wi-Fi.",

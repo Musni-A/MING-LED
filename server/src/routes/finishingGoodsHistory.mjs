@@ -3,16 +3,14 @@ import { isObjectIdOrHexString } from "mongoose";
 import { FinishingGoodsHistory } from "../mongoose/schema/finishingGoodsHistory.mjs";
 import { LightWatts } from "../mongoose/schema/lightWatts.mjs";
 import { isAuthenticated, requireRoles } from "../middleware/auth.mjs";
+import { combineMovements, deletedHistory, groupedHistory, movementGroup, MovementError } from "../util/finishedGoodsHistory.mjs";
+import { prepareReversal } from "../util/finishedGoodsReversal.mjs";
+import { movementDay, parseMovementDate } from "../util/movementDate.mjs";
 
 const router = Router();
 const stockAccess = [isAuthenticated, requireRoles("Admin", "Finishing-goods-SK")];
 
-class MovementError extends Error {
-    constructor(status, message) {
-        super(message);
-        this.status = status;
-    }
-}
+const adminAccess = [isAuthenticated, requireRoles("Admin")];
 
 function parseMovement(req) {
     const singleId = req.params.productId;
@@ -21,6 +19,8 @@ function parseMovement(req) {
         throw new MovementError(400, "Choose a sale or restock and at least one product.");
     }
     const { type, invoiceNumber = "", distributor = "", reason = "" } = rows[0];
+    const today = movementDay();
+    let businessDay;
     if (typeof reason !== "string" || reason.trim().length > 250) {
         throw new MovementError(400, "Enter a reason of up to 250 characters.");
     }
@@ -35,6 +35,12 @@ function parseMovement(req) {
         const id = singleId ?? row?.productId ?? row?._id;
         if (typeof id !== "string" || !isObjectIdOrHexString(id) || row?.type !== type || items.has(id.toLowerCase())) {
             throw new MovementError(400, "Select each product once and use one movement type.");
+        }
+        const { date, error } = parseMovementDate(row.date, today);
+        if (error) throw new MovementError(400, error);
+        businessDay ??= date;
+        if (date !== businessDay) {
+            throw new MovementError(400, "Use one movement date for all products in the batch.");
         }
         if (type === "sale" && (row.invoiceNumber !== invoiceNumber || row.distributor !== distributor)) {
             throw new MovementError(400, "Use one invoice and distributor for the sale.");
@@ -54,14 +60,33 @@ function parseMovement(req) {
     }
     return {
         items,
-        arithType: type,
-        invoiceNumber: type === "sale" ? invoiceNumber.trim() : "",
-        distributor: type === "sale" ? distributor.trim() : "",
+        group: movementGroup({ arithType: type, invoiceNumber, distributor, businessDay }),
         reason: reason.trim(),
     };
 }
 
-async function applyMovement({ items, ...details }, session) {
+// Concurrent first saves can race on the unique index. Concurrent additions to an
+// existing group use Mongoose's version check. Re-read the winner before merging.
+async function retryHistoryConflict(write) {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await write();
+        } catch (error) {
+            const conflict = error.name === "VersionError" ||
+                (error.code === 11000 && error.keyPattern?.businessDay);
+            if (!conflict || attempt >= 3) throw error;
+        }
+    }
+}
+
+async function saveHistory(group, movement, session) {
+    const existing = await FinishingGoodsHistory.findOne(group).session(session);
+    const history = existing ?? new FinishingGoodsHistory({ ...group, date: group.businessDay });
+    history.set(combineMovements([history.toObject(), movement]));
+    return history.save({ session });
+}
+
+async function applyMovement({ items, group, reason, writeReversal }, session) {
     const products = await LightWatts.find({ _id: { $in: [...items.keys()] } })
         .select("watts typeName price quantity").session(session).lean();
     if (products.length !== items.size || products.some((product) => product.watts === "All watts")) {
@@ -75,7 +100,7 @@ async function applyMovement({ items, ...details }, session) {
             (item.expectedPrice !== undefined && item.expectedPrice !== price)) {
             throw new MovementError(409, `Stock or price changed for ${watts} ${typeName}. Review the new values and try again.`);
         }
-        const after = quantity + (details.arithType === "sale" ? -item.quantity : item.quantity);
+        const after = quantity + (group.arithType === "sale" ? -item.quantity : item.quantity);
         if (after < 0) {
             throw new MovementError(409, `Only ${quantity} units of ${watts} ${typeName} are available.`);
         }
@@ -84,7 +109,7 @@ async function applyMovement({ items, ...details }, session) {
         return {
             filter: { _id, quantity, price },
             next,
-            line: { watts, typeName, quantity: item.quantity, price: next.price },
+            line: { productId: _id, watts, typeName, quantity: item.quantity, price: next.price },
         };
     });
 
@@ -107,9 +132,16 @@ async function applyMovement({ items, ...details }, session) {
                 applied.push(change);
             }
         }
-        // Append each receipt or sale, even for a repeat date or invoice.
-        const history = new FinishingGoodsHistory({ ...details, products: changes.map(({ line }) => line) });
-        await history.save({ session });
+        let history;
+        if (writeReversal) {
+            history = await writeReversal();
+        } else {
+            const movement = { reason, products: changes.map(({ line }) => line) };
+            // On standalone MongoDB only retry the history merge, never the stock update.
+            history = session
+                ? await saveHistory(group, movement, session)
+                : await retryHistoryConflict(() => saveHistory(group, movement, null));
+        }
         return {
             data: history,
             updated: changes.map(({ filter, next }) => ({ _id: filter._id, ...next })),
@@ -131,28 +163,55 @@ async function applyMovement({ items, ...details }, session) {
     }
 }
 
-async function recordMovement(req, res) {
+async function updateStock(req, res, action) {
     try {
-        const movement = parseMovement(req);
+        const submitted = action === "record" ? parseMovement(req) : null;
+        const execute = async (session) => {
+            // Read the original row inside the same transaction as its reversal.
+            const movement = submitted ?? await prepareReversal({
+                id: req.params.id, revision: req.body?.revision, userId: req.user._id,
+                restore: action === "restore", session,
+            });
+            return applyMovement(movement, session);
+        };
         const db = LightWatts.db;
+        await FinishingGoodsHistory.init();
         const topology = await db.db.command({ hello: 1 });
         const result = topology.setName || topology.msg === "isdbgrid"
-            ? await db.transaction((session) => applyMovement(movement, session))
-            : await applyMovement(movement, null);
+            ? await retryHistoryConflict(() => db.transaction(execute))
+            : await execute(null);
         res.json({ success: true, ...result });
     } catch (error) {
         if (error instanceof MovementError) return res.status(error.status).json({ message: error.message });
+        if (error.name === "VersionError") {
+            return res.status(409).json({ message: "Movement history changed. Refresh and try again." });
+        }
         console.error("Finished goods update failed.", error.name);
         res.status(500).json({ message: "Could not confirm the movement. Check inventory and history before retrying." });
     }
 }
 
-router.patch("/updateProductStock/:productId", ...stockAccess, recordMovement);
-router.patch("/bulkUpdateProducts", ...stockAccess, recordMovement);
+const stockAction = (action) => (req, res) => updateStock(req, res, action);
+router.patch("/updateProductStock/:productId", ...stockAccess, stockAction("record"));
+router.patch("/bulkUpdateProducts", ...stockAccess, stockAction("record"));
+router.delete("/finished-goods/history/:id", ...adminAccess, stockAction("delete"));
+router.post("/finished-goods/history/:id/restore", ...adminAccess, stockAction("restore"));
 
-router.get("/getFinishingGoodsHistory", isAuthenticated, async (_req, res) => {
+router.get("/finished-goods/history/deleted", ...adminAccess, async (_req, res) => {
     try {
-        res.json(await FinishingGoodsHistory.find().sort({ createdAt: -1, _id: -1 }));
+        const records = await FinishingGoodsHistory.find({ "deletedMovements.0": { $exists: true } })
+            .select("+deletedMovements").lean();
+        res.json(deletedHistory(records));
+    } catch {
+        res.status(500).json({ message: "Could not load deleted movements." });
+    }
+});
+
+router.get("/getFinishingGoodsHistory", ...stockAccess, async (_req, res) => {
+    try {
+        const history = await FinishingGoodsHistory.find({ "products.0": { $exists: true } })
+            .sort({ createdAt: -1, _id: -1 }).lean();
+        res.json(groupedHistory(history));
     } catch {
         res.status(500).json({ message: "Could not load movement history." });
     }

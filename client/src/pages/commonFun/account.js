@@ -39,6 +39,7 @@ export function saveAccount(user) {
   localStorage.setItem("userId", user._id);
   localStorage.setItem("userDepartment", user.department);
   localStorage.setItem("imageUrl", user.imageUrl || "");
+  window.dispatchEvent(new Event("ming-account-updated"));
 }
 
 export function clearAccount() {
@@ -47,6 +48,16 @@ export function clearAccount() {
   for (const key of ["loggedIn", "userDepartment", "jobRole", "userId", "name", "userName", "imageUrl"]) {
     localStorage.removeItem(key);
   }
+  window.dispatchEvent(new Event("ming-account-updated"));
+}
+
+export function subscribeAccount(listener) {
+  window.addEventListener("ming-account-updated", listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    window.removeEventListener("ming-account-updated", listener);
+    window.removeEventListener("storage", listener);
+  };
 }
 
 export function passwordError(password) {

@@ -15,7 +15,6 @@ import {
   RefreshCw,
   Search,
   Trash2,
-  X,
 } from "lucide-react";
 import toast, { Toaster } from "react-hot-toast";
 
@@ -26,6 +25,8 @@ import {
   productPriceUpdate,
 } from "../../api/lightAPI";
 import { getLightType } from "../../api/lightTypeAPI";
+import MovementDateField from "./MovementDateField";
+import Modal from "./StockDialog";
 
 const PAGE_SIZE = 12;
 const DEFAULT_MIN_STOCK = 10;
@@ -191,60 +192,15 @@ function DeliveryFields() {
   );
 }
 
-function deliveryDetails(form, operation) {
-  if (operation !== "sale") return {};
+function movementDetails(form, operation) {
   const data = new FormData(form);
-  return { invoiceNumber: data.get("invoiceNumber").trim(), distributor: data.get("distributor") };
-}
-
-function Modal({ title, wide = false, busy = false, onClose, children }) {
-  const dialogRef = useRef(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    const previousOverflow = document.body.style.overflow;
-
-    dialog.showModal();
-    document.body.style.overflow = "hidden";
-
-    return () => {
-      dialog.close();
-      document.body.style.overflow = previousOverflow;
-    };
-  }, []);
-
-  return (
-    <dialog
-      ref={dialogRef}
-      aria-label={title}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy) onClose();
-      }}
-      onClick={(event) => {
-        if (!busy && event.target === event.currentTarget) onClose();
-      }}
-      className={`fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%_-_1.5rem)]
-        overflow-y-auto overscroll-contain rounded-2xl border-0 bg-white p-0
-        text-slate-900 shadow-2xl ${wide ? "max-w-4xl" : "max-w-lg"}`}
-    >
-      <div>
-        <header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
-          <h2 className="text-lg font-semibold text-[#122738]">{title}</h2>
-          <button
-            type="button"
-            aria-label="Close dialog"
-            className={iconButton}
-            disabled={busy}
-            onClick={onClose}
-          >
-            <X size={19} aria-hidden="true" />
-          </button>
-        </header>
-        {children}
-      </div>
-    </dialog>
-  );
+  const date = data.get("date");
+  const details = date ? { date } : {};
+  if (operation === "sale") {
+    details.invoiceNumber = data.get("invoiceNumber").trim();
+    details.distributor = data.get("distributor");
+  }
+  return details;
 }
 
 export default function ProductInventory({
@@ -274,8 +230,9 @@ export default function ProductInventory({
 
   const [bulkQuantities, setBulkQuantities] = useState({});
 
-  // Load products on entry and refresh after a successful update.
+  // Deleting or restoring a history row changes the stock shown when we return.
   useEffect(() => {
+    if (showDeliveryHistory !== "hidden") return;
     let active = true;
 
     async function loadProducts() {
@@ -299,7 +256,7 @@ export default function ProductInventory({
     return () => {
       active = false;
     };
-  }, [reloadKey]);
+  }, [reloadKey, showDeliveryHistory]);
 
   useEffect(() => {
     let active = true;
@@ -461,16 +418,13 @@ export default function ProductInventory({
       return;
     }
 
-    runSave(async () => {
-      const response = await productPriceUpdate({
+    runSave(
+      () => productPriceUpdate({
         productId: selected._id,
         price: amount,
-      });
-
-      if (response?.data?.success === false) {
-        throw new Error(response.data.message || "Price update failed.");
-      }
-    }, "Product price updated.");
+      }),
+      "Product price updated."
+    );
   }
 
   const isSale = operation === "sale";
@@ -497,7 +451,7 @@ export default function ProductInventory({
       expectedPrice: selected.price,
       reason: form.elements.reason.value.trim(),
       ...(priceChanged ? { price: Number(price) } : {}),
-      ...deliveryDetails(form, operation),
+      ...movementDetails(form, operation),
     };
     runSave(
       () => updateProductStock(selected._id, data),
@@ -511,14 +465,14 @@ export default function ProductInventory({
       setFormError("Check the quantities before applying the movement.");
       return;
     }
-    const delivery = deliveryDetails(event.currentTarget, operation);
+    const details = movementDetails(event.currentTarget, operation);
     const updates = changedProducts.map((product) => ({
       productId: product._id,
       type: operation,
       quantity: Number(bulkQuantities[product._id]),
       expectedQuantity: product.quantity,
       expectedPrice: product.price,
-      ...delivery,
+      ...details,
     }));
     runSave(
       () => bulkUpdateProducts(updates),
@@ -911,6 +865,7 @@ export default function ProductInventory({
                     {quantityError && <p id="stock-error" role="alert" className="mt-2 text-sm text-rose-700">{quantityError}</p>}
                   </div>
 
+                  <MovementDateField className={fieldClass} />
                   {isSale && (
                     <div className="grid gap-3 sm:grid-cols-2">
                       <DeliveryFields />
@@ -980,7 +935,7 @@ export default function ProductInventory({
         <Modal title="Stock movement" wide busy={busy} onClose={closeModal}>
           <form onSubmit={saveBulk}>
             <fieldset disabled={busy} className="min-w-0 space-y-5 p-4 sm:p-6">
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className={`grid gap-3 sm:grid-cols-2 ${isSale ? "lg:grid-cols-4" : ""}`}>
                 <Field label="Movement type">
                   <select
                     className={fieldClass}
@@ -992,6 +947,7 @@ export default function ProductInventory({
                   </select>
                 </Field>
 
+                <MovementDateField className={fieldClass} />
                 {isSale && <DeliveryFields />}
               </div>
 

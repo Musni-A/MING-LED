@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLoaderData } from "react-router-dom";
 import {
   AlertTriangle,
   BookmarkPlus,
@@ -130,12 +131,14 @@ function getLevel(capacity) {
   return "good";
 }
 
-// The uploaded component pairs type.parts[i] with variant.parts[i].
+// Pair variant parts with recipe by partsName, falling back to index order.
 function describeVariant(variant, recipe) {
   const stockParts = variant.parts ?? [];
 
   const parts = recipe.map((part, index) => {
-    const available = quantity(stockParts[index]?.quantity);
+    const matched =
+      stockParts.find((item) => item?.partsName === part.partsName) ?? stockParts[index];
+    const available = quantity(matched?.quantity);
     const required = quantity(part.quantity) || 1;
 
     return {
@@ -205,6 +208,8 @@ export default function PartsList({
   setPartsHistoryViewerOpen,
   partsHistoryViewerOpen,
 }) {
+  const account = useLoaderData();
+  const isAdmin = account?.jobRole === "Admin";
   const [catalog, setCatalog] = useState({ types: [], variants: [] });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -377,7 +382,7 @@ export default function PartsList({
           {!compact && "Remove"}
         </button>
 
-        {compact && (
+        {compact && isAdmin && (
           <button
             type="button"
             className={`${iconButton} hover:bg-rose-50 hover:text-rose-700`}
@@ -422,25 +427,29 @@ export default function PartsList({
               History
             </button>
 
-            <button
-              type="button"
-              className={secondary}
-              disabled={loading || Boolean(loadError)}
-              onClick={() => setTypeShowForm(true)}
-            >
-              <BookmarkPlus size={16} aria-hidden="true" />
-              New type
-            </button>
+            {isAdmin && (
+              <>
+                <button
+                  type="button"
+                  className={secondary}
+                  disabled={loading || Boolean(loadError)}
+                  onClick={() => setTypeShowForm(true)}
+                >
+                  <BookmarkPlus size={16} aria-hidden="true" />
+                  New type
+                </button>
 
-            <button
-              type="button"
-              className={primary}
-              disabled={loading || Boolean(loadError) || !catalog.types.length}
-              onClick={() => setShowForm(true)}
-            >
-              <Plus size={17} aria-hidden="true" />
-              New watts
-            </button>
+                <button
+                  type="button"
+                  className={primary}
+                  disabled={loading || Boolean(loadError) || !catalog.types.length}
+                  onClick={() => setShowForm(true)}
+                >
+                  <Plus size={17} aria-hidden="true" />
+                  New watts
+                </button>
+              </>
+            )}
           </div>
         </header>
 
@@ -530,7 +539,7 @@ export default function PartsList({
                 <p className="font-semibold text-[#122738]">
                   {catalog.types.length ? "Choose a product type to view its parts" : "No product types yet"}
                 </p>
-                {!catalog.types.length && (
+                {!catalog.types.length && isAdmin && (
                   <button
                     type="button"
                     className={`${primary} mt-4`}
@@ -598,20 +607,22 @@ export default function PartsList({
                     <p className="font-semibold">
                       {rows.length ? "No variants match these filters" : "No watt variants yet"}
                     </p>
-                    <button
-                      type="button"
-                      className={`${secondary} mt-3`}
-                      onClick={() => {
-                        if (rows.length) {
-                          setSearch("");
-                          setFilter("all");
-                        } else {
-                          setShowForm(true);
-                        }
-                      }}
-                    >
-                      {rows.length ? "Clear filters" : "Add first variant"}
-                    </button>
+                    {(rows.length > 0 || isAdmin) && (
+                      <button
+                        type="button"
+                        className={`${secondary} mt-3`}
+                        onClick={() => {
+                          if (rows.length) {
+                            setSearch("");
+                            setFilter("all");
+                          } else {
+                            setShowForm(true);
+                          }
+                        }}
+                      >
+                        {rows.length ? "Clear filters" : "Add first variant"}
+                      </button>
+                    )}
                   </div>
                 ) : view === "cards" ? (
                   <div className="grid items-start gap-4 md:grid-cols-2 2xl:grid-cols-3">

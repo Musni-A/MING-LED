@@ -11,7 +11,7 @@ export default function Employee() {
       <NavBar sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <TopBar setSidebarOpen={setSidebarOpen} />
-        <div className="min-h-0 flex-1 overflow-y-auto" onClick={() => setSidebarOpen(false)}>
+        <div className="min-h-0 flex-1 overflow-y-auto">
           <UserList />
         </div>
       </div>

@@ -12,7 +12,7 @@ export default function UserProfile(){
         <NavBar sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} />
         <div className="flex min-w-0 flex-1 flex-col">
             <TopBar setSidebarOpen={setSidebarOpen}/>
-            <div className="min-h-0 flex-1 overflow-y-auto" onClick={() =>setSidebarOpen(false)}>
+            <div className="min-h-0 flex-1 overflow-y-auto">
                 <Profile/>
             </div>
         </div>

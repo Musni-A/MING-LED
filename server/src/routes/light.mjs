@@ -1,71 +1,108 @@
 import { Router } from "express";
+import { isObjectIdOrHexString } from "mongoose";
 import { LightWatts } from "../mongoose/schema/lightWatts.mjs";
-import { isAuthenticated, requireRoles } from '../middleware/auth.mjs';
-
+import { isAuthenticated, requireRoles } from "../middleware/auth.mjs";
+import { parseMovementDate } from "../util/movementDate.mjs";
+import { PartsMovementError, recordPartsMovement } from "../util/partsMovements.mjs";
 
 const router = Router();
+const catalogReadRoles = [isAuthenticated, requireRoles("Admin", "Component-parts-SK", "Finishing-goods-SK")];
 
-router.post('/lightWatts', isAuthenticated, requireRoles("Admin"), async (req, res) => {
-    const startTime = Date.now(); // Performance monitoring
+router.post("/lightWatts", isAuthenticated, requireRoles("Admin"), async (req, res) => {
+    const startTime = Date.now();
 
     try {
-        // ============ 1. INPUT VALIDATION ============
         const { body } = req;
-        
-        // Validate request body exists
-        if (!body || Object.keys(body).length === 0) {
-            return res.status(400).json({ 
+
+        if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length === 0) {
+            return res.status(400).json({
                 success: false,
-                message: 'Request body is required',
-                code: 'INVALID_REQUEST'
+                message: "Request body is required",
+                code: "INVALID_REQUEST",
             });
         }
-        
-        // Validate required fields
-        if (!body.watts) {
-            return res.status(400).json({ 
+
+        if (typeof body.watts !== "string" && typeof body.watts !== "number") {
+            return res.status(400).json({
                 success: false,
-                message: 'Watts value is required',
-                code: 'MISSING_FIELD',
-                field: 'watts'
+                message: "Watts value is required",
+                code: "MISSING_FIELD",
+                field: "watts",
             });
         }
-        
-        if (!body.typeName) {
-            return res.status(400).json({ 
+        const sanitizedWatts = String(body.watts).trim();
+        if (!sanitizedWatts) {
+            return res.status(400).json({
                 success: false,
-                message: 'Type name is required',
-                code: 'MISSING_FIELD',
-                field: 'typeName'
+                message: "Watts value is required",
+                code: "MISSING_FIELD",
+                field: "watts",
             });
         }
-        
-        if (typeof body.typeName !== 'string' || body.typeName.trim().length === 0) {
-            return res.status(400).json({ 
+
+        if (!body.typeName || typeof body.typeName !== "string" || body.typeName.trim().length === 0) {
+            return res.status(400).json({
                 success: false,
-                message: 'Type name must be a non-empty string',
-                code: 'INVALID_DATA_TYPE'
+                message: "Type name must be a non-empty string",
+                code: "INVALID_DATA_TYPE",
+                field: "typeName",
             });
         }
-        
-        // ============ 2. SANITIZE INPUT ============
-        const sanitizedWatts = body.watts;
         const sanitizedTypeName = body.typeName.trim();
-        
-        // ============ 3. CREATE DOCUMENT ============
-        const lightWattsData = body;
-        const lightWatts = new LightWatts(lightWattsData);
-        
-        // ============ 4. SAVE ONLY LIGHTWATTS ============
+
+        const price = body.price === undefined ? 0 : Number(body.price);
+        const quantity = body.quantity === undefined ? 0 : Number(body.quantity);
+        if (!Number.isFinite(price) || price < 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Price must be zero or a positive number",
+                code: "VALIDATION_ERROR",
+            });
+        }
+        if (!Number.isSafeInteger(quantity) || quantity < 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Quantity must be a non-negative whole number",
+                code: "VALIDATION_ERROR",
+            });
+        }
+
+        if (body.parts !== undefined && !Array.isArray(body.parts)) {
+            return res.status(400).json({
+                success: false,
+                message: "Parts must be an array",
+                code: "INVALID_DATA_TYPE",
+            });
+        }
+
+        const sanitizedParts = [];
+        for (const part of body.parts ?? []) {
+            const partsName = typeof part?.partsName === "string" ? part.partsName.trim() : "";
+            const partQty = part?.quantity === undefined || part?.quantity === "" ? 0 : Number(part.quantity);
+            if (!partsName || !Number.isFinite(partQty) || partQty < 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Each part needs a valid name and non-negative quantity",
+                    code: "VALIDATION_ERROR",
+                });
+            }
+            sanitizedParts.push({ partsName, quantity: partQty });
+        }
+
+        const lightWatts = new LightWatts({
+            typeName: sanitizedTypeName,
+            watts: sanitizedWatts,
+            price,
+            quantity,
+            parts: sanitizedParts,
+        });
+
         const savedLightWatts = await lightWatts.save();
-        
-        // ============ 5. LOGGING ============
         const responseTime = Date.now() - startTime;
-        
-        // ============ 6. SUCCESS RESPONSE ============
-        res.status(201).json({ 
+
+        res.status(201).json({
             success: true,
-            message: 'LightWatts created successfully',
+            message: "LightWatts created successfully",
             data: {
                 lightWatts: {
                     id: savedLightWatts._id,
@@ -74,314 +111,231 @@ router.post('/lightWatts', isAuthenticated, requireRoles("Admin"), async (req, r
                     price: savedLightWatts.price,
                     quantity: savedLightWatts.quantity,
                     parts: savedLightWatts.parts,
-                    createdAt: savedLightWatts.createdAt
-                }
+                    createdAt: savedLightWatts.createdAt,
+                },
             },
             metadata: {
                 responseTime: `${responseTime}ms`,
-                timestamp: new Date().toISOString()
-            }
+                timestamp: new Date().toISOString(),
+            },
         });
-        
     } catch (err) {
-        // ============ 7. ERROR HANDLING ============
-        const responseTime = Date.now() - startTime;
-        
-        // Handle specific MongoDB errors
         if (err.code === 11000) {
-            const field = Object.keys(err.keyPattern)[0];
-            return res.status(409).json({ 
-                success: false,
-                message: `Duplicate key error: ${field} already exists`,
-                code: 'DUPLICATE_KEY',
-                field: field,
-                timestamp: new Date().toISOString()
-            });
-        }
-        
-        if (err.name === 'ValidationError') {
-            const errors = Object.values(err.errors).map(e => e.message);
-            return res.status(400).json({ 
-                success: false,
-                message: 'Validation failed',
-                code: 'VALIDATION_ERROR',
-                errors: errors,
-                timestamp: new Date().toISOString()
-            });
-        }
-        
-        if (err.name === 'CastError') {
-            return res.status(400).json({ 
-                success: false,
-                message: `Invalid ${err.path}: ${err.value}`,
-                code: 'CAST_ERROR',
-                timestamp: new Date().toISOString()
-            });
-        }
-        
-        // Generic error response
-        return res.status(500).json({ 
-            success: false,
-            message: process.env.NODE_ENV === 'production' 
-                ? 'Internal server error. Please try again later.'
-                : err.message,
-            code: 'INTERNAL_SERVER_ERROR',
-            timestamp: new Date().toISOString(),
-            ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
-        });
-    }
-});
-
-router.get('/lightWatts', isAuthenticated, async(req, res)=>{
-    try{
-        const lightWatts = await LightWatts.find();
-        res.status(200).json(lightWatts)
-    }
-    catch(err){
-        res.status(400).json({Msg : err})
-    }
-})
-
-router.patch('/lightWatts', isAuthenticated, requireRoles("Admin", "Component-parts-SK"), async(req, res)=>{
-    try {
-    const { body } = req;
-    const { id, parts: requestParts, arithType } = body;
-
-    // 1. Input Validation
-    if (!id) {
-        return res.status(400).json({ 
-            success: false,
-            message: 'ID is required' 
-        });
-    }
-
-    if (!requestParts || typeof requestParts !== 'object') {
-        return res.status(400).json({ 
-            success: false,
-            message: 'Parts object is required' 
-        });
-    }
-
-    // Validate arithType
-    if (!arithType || !['add', 'subtract'].includes(arithType)) {
-        return res.status(400).json({ 
-            success: false,
-            message: 'arithType must be either "add" or "subtract"' 
-        });
-    }
-
-    // 2. Validate MongoDB ObjectId format
-    if (!id.match(/^[0-9a-fA-F]{24}$/)) {
-        return res.status(400).json({ 
-            success: false,
-            message: 'Invalid ID format' 
-        });
-    }
-
-    // 3. Check if document exists
-    const lightWatts = await LightWatts.findById(id).lean();
-    
-    if (!lightWatts) {
-        return res.status(404).json({ 
-            success: false,
-            message: 'Light watts not found' 
-        });
-    }
-
-    // 4. Validate and parse parts
-    const parts = Object.entries(requestParts).map(([partsName, quantity]) => {
-        const parsedQuantity = Number(quantity);
-        
-        // Validate quantity
-        if (isNaN(parsedQuantity)) {
-            return res.status(404).json({ 
-                success: false,
-                message: `Invalid quantity for part "${partsName}": ${quantity}`
-            });
-        }
-        
-        if (parsedQuantity < 0) {
-            return res.status(404).json({ 
-                success: false,
-                message: `Quantity cannot be negative for part "${partsName}"` 
-            });
-        }
-        
-        return {
-            partsName,
-            quantity: parsedQuantity
-        };
-    });
-
-    // 5. Check if all parts exist in database
-    const missingParts = parts.filter(part => 
-        !lightWatts.parts.some(dbPart => dbPart.partsName === part.partsName)
-    );
-
-    if (missingParts.length > 0) {
-        return res.status(400).json({
-            success: false,
-            message: 'Some parts not found in database',
-            missingParts: missingParts.map(p => p.partsName)
-        });
-    }
-
-    // 6. Calculate new quantities based on arithType
-    const insufficientParts = [];
-    const updatedParts = lightWatts.parts.map(dbPart => {
-        const operationPart = parts.find(p => p.partsName === dbPart.partsName);
-        const operationQuantity = operationPart?.quantity || 0;
-        let newQuantity;
-
-        if (arithType === 'add') {
-            // Addition - always safe, no negative check needed
-            newQuantity = dbPart.quantity + operationQuantity;
-        } else {
-            // Subtraction - check for insufficient quantity
-            if(operationQuantity > dbPart.quantity){
-                return res.status(400).json({
-                    success: false,
-                    message: 'Can not reduce more than have!'
-                })
-            }
-            newQuantity = dbPart.quantity - operationQuantity;
-            
-            if (newQuantity < 0) {
-                insufficientParts.push({
-                    partsName: dbPart.partsName,
-                    available: dbPart.quantity,
-                    requested: operationQuantity,
-                    shortage: Math.abs(newQuantity),
-                    operation: 'subtract'
-                });
-            }
-        }
-        
-        return {
-            ...dbPart,
-            quantity: arithType === 'subtract' ? Math.max(0, newQuantity) : newQuantity
-        };
-    });
-
-    // If any part has insufficient quantity for subtraction, reject the operation
-    if (insufficientParts.length > 0) {
-        return res.status(400).json({
-            success: false,
-            message: 'Insufficient quantity for some parts',
-            insufficientParts
-        });
-    }
-
-    // 7. Perform the update
-    const updatedLightWatts = await LightWatts.findByIdAndUpdate(
-        id,
-        { $set: { parts: updatedParts } },
-        { 
-            returnDocument: 'after',
-            runValidators: true,
-            lean: true
-        }
-    );
-
-    // 8. Verify update was successful
-    if (!updatedLightWatts) {
-        return res.status(500).json({
-            success: false,
-            message: 'Update failed - document not found after update'
-        });
-    }
-
-    // 9. Success response
-    res.status(200).json({
-        success: true,
-        message: `Parts ${arithType === 'add' ? 'added' : 'subtracted'} successfully`,
-        operation: arithType,
-        data: updatedLightWatts,
-        summary: {
-            before: lightWatts.parts.map(p => ({ 
-                partsName: p.partsName, 
-                quantity: p.quantity 
-            })),
-            operation: arithType,
-            changedQuantity: parts.map(p => ({ 
-                partsName: p.partsName, 
-                [arithType]: p.quantity 
-            })),
-            after: updatedLightWatts.parts.map(p => ({ 
-                partsName: p.partsName, 
-                quantity: p.quantity 
-            }))
-        }
-    });
-
-    } catch (err) {
-        // Handle specific MongoDB errors
-        if (err.name === 'CastError') {
-            return res.status(400).json({
-                success: false,
-                message: 'Invalid data type in request',
-                error: err.message
-            });
-        }
-
-        if (err.name === 'ValidationError') {
-            return res.status(400).json({
-                success: false,
-                message: 'Validation failed',
-                errors: Object.values(err.errors).map(e => e.message)
-            });
-        }
-
-        if (err.name === 'MongoServerError' && err.code === 11000) {
+            const field = Object.keys(err.keyPattern || {})[0] || "field";
             return res.status(409).json({
                 success: false,
-                message: 'Duplicate key error',
-                error: err.message
+                message: `Duplicate key error: ${field} already exists`,
+                code: "DUPLICATE_KEY",
+                field,
+                timestamp: new Date().toISOString(),
             });
         }
 
-        // Generic error response
+        if (err.name === "ValidationError") {
+            const errors = Object.values(err.errors).map((e) => e.message);
+            return res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                code: "VALIDATION_ERROR",
+                errors,
+                timestamp: new Date().toISOString(),
+            });
+        }
+
+        if (err.name === "CastError") {
+            return res.status(400).json({
+                success: false,
+                message: `Invalid ${err.path}: ${err.value}`,
+                code: "CAST_ERROR",
+                timestamp: new Date().toISOString(),
+            });
+        }
+
+        return res.status(500).json({
+            success: false,
+            message: "Internal server error. Please try again later.",
+            code: "INTERNAL_SERVER_ERROR",
+            timestamp: new Date().toISOString(),
+        });
+    }
+});
+
+router.get("/lightWatts", ...catalogReadRoles, async (_req, res) => {
+    try {
+        const lightWatts = await LightWatts.find().lean();
+        res.status(200).json(lightWatts);
+    } catch {
+        res.status(500).json({ message: "Could not load light variants." });
+    }
+});
+
+router.patch("/lightWatts", isAuthenticated, requireRoles("Admin", "Component-parts-SK"), async (req, res) => {
+    try {
+        const { id, parts: requestParts, arithType } = req.body ?? {};
+        const { date, error } = parseMovementDate(req.body?.date);
+        if (error) return res.status(400).json({ success: false, message: error });
+
+        if (typeof id !== "string" || !isObjectIdOrHexString(id)) {
+            return res.status(400).json({
+                success: false,
+                message: !id ? "ID is required" : "Invalid ID format",
+            });
+        }
+
+        if (!requestParts || typeof requestParts !== "object" || Array.isArray(requestParts)) {
+            return res.status(400).json({
+                success: false,
+                message: "Parts object is required",
+            });
+        }
+
+        const entries = Object.entries(requestParts);
+        if (!entries.length) {
+            return res.status(400).json({
+                success: false,
+                message: "At least one part quantity is required",
+            });
+        }
+
+        if (!arithType || !["add", "subtract"].includes(arithType)) {
+            return res.status(400).json({
+                success: false,
+                message: 'arithType must be either "add" or "subtract"',
+            });
+        }
+
+        const parts = [];
+        for (const [partsName, quantity] of entries) {
+            if (quantity === "" || quantity === null || quantity === undefined) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Quantity is required for part "${partsName}"`,
+                });
+            }
+            const parsedQuantity = Number(quantity);
+            if (!Number.isFinite(parsedQuantity) || parsedQuantity < 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: parsedQuantity < 0
+                        ? `Quantity cannot be negative for part "${partsName}"`
+                        : `Invalid quantity for part "${partsName}": ${quantity}`,
+                });
+            }
+            parts.push({ partsName, quantity: parsedQuantity });
+        }
+
+        if (!parts.some((part) => part.quantity > 0)) {
+            return res.status(400).json({ success: false, message: "Enter at least one positive part quantity." });
+        }
+        const { before, updated, movementId } = await recordPartsMovement({ id, date, arithType, parts });
+
+        res.status(200).json({
+            success: true,
+            message: `Parts ${arithType === "add" ? "added" : "subtracted"} successfully`,
+            operation: arithType,
+            date,
+            movementId,
+            data: updated,
+            summary: {
+                before: before.map((p) => ({
+                    partsName: p.partsName,
+                    quantity: p.quantity,
+                })),
+                operation: arithType,
+                changedQuantity: parts.map((p) => ({
+                    partsName: p.partsName,
+                    [arithType]: p.quantity,
+                })),
+                after: updated.parts.map((p) => ({
+                    partsName: p.partsName,
+                    quantity: p.quantity,
+                })),
+            },
+        });
+    } catch (err) {
+        if (err instanceof PartsMovementError) {
+            return res.status(err.status).json({ success: false, message: err.message, ...err.details });
+        }
+        if (err.name === "CastError") {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid data type in request",
+            });
+        }
+
+        if (err.name === "ValidationError") {
+            return res.status(400).json({
+                success: false,
+                message: "Validation failed",
+                errors: Object.values(err.errors).map((e) => e.message),
+            });
+        }
+
+        if (err.name === "MongoServerError" && err.code === 11000) {
+            return res.status(409).json({
+                success: false,
+                message: "Duplicate key error",
+            });
+        }
+
         res.status(500).json({
             success: false,
-            message: 'Internal server error',
-            error: process.env.NODE_ENV === 'development' ? err.message : 'Something went wrong'
+            message: "Internal server error",
         });
     }
 });
 
-router.patch('/productPriceUpdate', isAuthenticated, requireRoles("Admin"), async (req, res) => {
-    try{
-        const newPrice = req.body;
-        const updateProduct = await LightWatts.findByIdAndUpdate(newPrice.productId, {price : newPrice.price})
-        res.status(200).json({updateProduct, message : 'Price changed'})
-    }
-    catch(err){
-        res.status(400).json({Msg : err.name})
+router.patch("/productPriceUpdate", isAuthenticated, requireRoles("Admin"), async (req, res) => {
+    try {
+        const { productId, price } = req.body ?? {};
+        if (typeof productId !== "string" || !isObjectIdOrHexString(productId)) {
+            return res.status(400).json({ success: false, message: "Invalid product ID." });
+        }
+        const parsedPrice = Number(price);
+        if (price === "" || price === null || price === undefined || !Number.isFinite(parsedPrice) || parsedPrice < 0) {
+            return res.status(400).json({ success: false, message: "Enter a valid non-negative price." });
+        }
+
+        const updateProduct = await LightWatts.findByIdAndUpdate(
+            productId,
+            { $set: { price: parsedPrice } },
+            { returnDocument: "after", runValidators: true, lean: true }
+        );
+        if (!updateProduct) {
+            return res.status(404).json({ success: false, message: "Product not found." });
+        }
+
+        res.status(200).json({
+            success: true,
+            updateProduct,
+            updated: [{ _id: updateProduct._id, quantity: updateProduct.quantity, price: updateProduct.price }],
+            message: "Price changed",
+        });
+    } catch {
+        res.status(500).json({ success: false, message: "Could not update product price." });
     }
 });
 
-router.delete('/lightWatts/:id', isAuthenticated, requireRoles("Admin"), async (req, res) => {
+router.delete("/lightWatts/:id", isAuthenticated, requireRoles("Admin"), async (req, res) => {
     try {
         const wattsId = req.params.id;
+        if (!isObjectIdOrHexString(wattsId)) {
+            return res.status(400).json({ message: "Invalid LightWatts ID." });
+        }
+
         const deletedWatts = await LightWatts.findByIdAndDelete(wattsId);
-        
-        // Check if document exists
         if (!deletedWatts) {
-            return res.status(404).json({ 
-                message: 'LightWatts record not found' 
+            return res.status(404).json({
+                message: "LightWatts record not found",
             });
         }
-        
+
         res.status(200).json(deletedWatts);
-    } 
-    catch(err) {
-        // Send a clean error response
-        res.status(400).json({ 
-            message: err.message || 'Failed to delete lightWatts record',
-            error: process.env.NODE_ENV === 'development' ? err.message : undefined
+    } catch {
+        res.status(500).json({
+            message: "Failed to delete lightWatts record",
         });
     }
 });
-
 
 export default router;

@@ -3,7 +3,7 @@ import { LoaderCircle } from "lucide-react";
 import toast from "react-hot-toast";
 
 import { updateLightWatts } from "../../api/lightAPI";
-import { createPartsHistory } from "../../api/partsHistory";
+import MovementDateField from "./MovementDateField";
 
 const fieldClass =
   "min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 " +
@@ -47,30 +47,48 @@ export default function UpdateForm({
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    setLoading(true);
 
-    if (!updateForm || Object.keys(updateForm).length === 0) {
-      toast.error("Please fill in all fields");
-      setLoading(false);
+    const submittedParts = Object.fromEntries(
+      Object.entries(updateForm).filter(([, value]) => String(value ?? "").trim() !== "")
+    );
+
+    if (Object.keys(submittedParts).length === 0) {
+      toast.error("Enter a quantity for at least one part");
       return;
     }
 
+    const numericValues = Object.values(submittedParts).map(Number);
+    if (numericValues.some((value) => !Number.isFinite(value) || value < 0)) {
+      toast.error("Enter valid non-negative numbers");
+      return;
+    }
+
+    if (!numericValues.some((value) => value > 0)) {
+      toast.error("Enter at least one quantity greater than zero");
+      return;
+    }
+
+    const date = new FormData(event.currentTarget).get("date");
+    setLoading(true);
     try {
       const response = await updateLightWatts({
         id: selectedWattsId,
         typeName: selectedType.typeName,
-        parts: updateForm,
+        parts: submittedParts,
         arithType,
+        date,
       });
-      const partsHistoryResponse = await createPartsHistory(response.data);
-      fetchData();
-      toast.success(partsHistoryResponse.data.message);
+      await fetchData();
+      toast.success(response.data.message || "Parts inventory updated.");
+      setShowUpdateForm(false);
     } catch (error) {
-      const errorMessage = error?.response?.data?.message;
+      const errorMessage =
+        error?.response?.data?.message ||
+        error?.message ||
+        "Could not update parts inventory.";
       toast.error(errorMessage);
     } finally {
       setLoading(false);
-      setShowUpdateForm(false);
     }
   };
 
@@ -88,6 +106,8 @@ export default function UpdateForm({
           Enter the quantity for each part in this stock movement.
         </p>
       </div>
+
+      <MovementDateField className={fieldClass} />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {selectWatt.parts.map((part, index) => (

@@ -10,7 +10,7 @@ const lightTypeSchema = new mongoose.Schema({
     parts : [{
         partsName : {
             type : String,
-            require : true,
+            required : true,
             trim : true
         }
     }]

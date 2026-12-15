@@ -216,6 +216,11 @@ export default function Profile() {
   const [passwordBusy, setPasswordBusy]       = useState(false);
   const [passwordError, setPasswordError]     = useState("");
 
+  useEffect(() => {
+    setUserData(account);
+    setFormData(account);
+  }, [account]);
+
   useEffect(() => () => {
     if (previewImageUrl.current) URL.revokeObjectURL(previewImageUrl.current);
     if (cropImageUrl.current) URL.revokeObjectURL(cropImageUrl.current);
@@ -318,8 +323,10 @@ export default function Profile() {
       const imageUrl = response.data?.imageUrl;
       if (!imageUrl) throw new Error("The server did not return the uploaded image.");
 
-      setUserData((previous) => ({ ...previous, imageUrl }));
+      const nextUser = { ...userData, imageUrl };
+      setUserData(nextUser);
       setFormData((previous) => ({ ...previous, imageUrl }));
+      saveAccount(nextUser);
       toast.success(response.data.message || "Profile photo updated.");
     } catch (error) {
       toast.error(
@@ -582,9 +589,9 @@ export default function Profile() {
               <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
               Account center
             </p>
-            <h1 className="text-2xl font-semibold tracking-tight text-[#122738] sm:text-3xl">
+            <h2 className="text-2xl font-semibold tracking-tight text-[#122738] sm:text-3xl">
               My Profile
-            </h1>
+            </h2>
             <p className="mt-1.5 max-w-xl text-sm leading-6 text-slate-600">
               Your details, team information, and account security — all in one place.
             </p>

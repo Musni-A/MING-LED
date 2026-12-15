@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useLoaderData } from "react-router-dom";
 import {
   ArrowLeft,
   ChevronLeft,
@@ -7,9 +8,13 @@ import {
   Package,
   RefreshCcw,
   Search,
+  Trash2,
+  Undo2,
 } from "lucide-react";
 import toast, { Toaster } from "react-hot-toast";
+import { deleteMovement, restoreMovement } from "../../api/finishingGoodsHistory";
 import { fetchFinishingGoodsHistoryData } from "../commonFun/fetchData";
+import StockDialog from "./StockDialog";
 
 const PAGE_SIZE = 15;
 
@@ -24,6 +29,12 @@ const dateFormat = new Intl.DateTimeFormat("en-GB", {
   day: "2-digit",
   month: "short",
   year: "numeric",
+  timeZone: "Asia/Colombo",
+});
+
+const deletionTime = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium",
+  timeStyle: "short",
   timeZone: "Asia/Colombo",
 });
 
@@ -125,6 +136,13 @@ export default function WideTableComponent({
   showDeliveryHistory,
 }) {
   const visible = showDeliveryHistory !== "hidden";
+  const isAdmin = useLoaderData().jobRole === "Admin";
+  const [deleted, setDeleted] = useState(false);
+  const [target, setTarget] = useState(null);
+  const [lastDeleted, setLastDeleted] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const saving = useRef(false);
 
   const [history, setHistory] = useState([]);
   const [lightWatts, setLightWatts] = useState([]);
@@ -155,7 +173,8 @@ export default function WideTableComponent({
           toast,
           (data) => {
             if (active) setHistory(data);
-          }
+          },
+          deleted
         );
       } catch (error) {
         if (active) {
@@ -175,7 +194,7 @@ export default function WideTableComponent({
     return () => {
       active = false;
     };
-  }, [visible, refreshKey]);
+  }, [visible, refreshKey, deleted]);
 
   const records = useMemo(() => {
     return history.map((row) => {
@@ -196,11 +215,13 @@ export default function WideTableComponent({
 
       return {
         id: row._id,
+        revision: row.revision,
+        deletedAt: row.deletedAt && deletionTime.format(new Date(row.deletedAt)),
         invoice: String(row.invoiceNumber ?? ""),
         distributor: String(row.distributor ?? ""),
         reason: String(row.reason ?? ""),
         movement: row.arithType,
-        date: formatDate(row.createdAt),
+        date: formatDate(row.businessDay ?? row.createdAt ?? row.date),
         quantities,
         units,
         value,
@@ -295,8 +316,39 @@ export default function WideTableComponent({
     setPage(1);
   }
 
+  function openAction(row, restore) {
+    setActionError("");
+    const removesStock = restore ? row.movement === "sale" : row.movement === "restock";
+    setTarget({ row, restore, removesStock });
+  }
+
+  async function confirmAction() {
+    if (saving.current || !target) return;
+    saving.current = true;
+    setBusy(true);
+    setActionError("");
+    const { row, restore } = target;
+    try {
+      if (restore) {
+        await restoreMovement(row.id);
+        if (lastDeleted?.id === row.id) setLastDeleted(null);
+        toast.success("Movement restored and stock updated.");
+      } else {
+        const { data } = await deleteMovement(row.id, row.revision);
+        setLastDeleted({ ...row, id: data.data.deletionId });
+      }
+      setTarget(null);
+      setRefreshKey((key) => key + 1);
+    } catch (error) {
+      setActionError(error?.response?.data?.message || "Could not update this movement. Refresh history and try again.");
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
+
   function exportCSV() {
-    if (!ready || !filtered.length) return;
+    if (deleted || !ready || !filtered.length) return;
 
     const headers = [
       "Invoice number",
@@ -362,11 +414,32 @@ export default function WideTableComponent({
             </button>
 
             <h2 className="text-2xl font-semibold tracking-tight text-[#122738] sm:text-3xl">
-              Movement history
+              {deleted ? "Deleted movements" : "Movement history"}
             </h2>
+            <p className="mt-1 text-sm text-slate-600">
+              {deleted
+                ? "Undo a deletion to restore the movement and update stock."
+                : isSale
+                  ? "Sales are grouped by date, distributor and invoice number."
+                  : "Each row includes all restocks for that day."}
+            </p>
           </div>
 
           <div className="flex flex-wrap gap-2">
+            {isAdmin && (
+              <button
+                type="button"
+                className={secondaryButton}
+                onClick={() => {
+                  clearFilters();
+                  setHistory([]);
+                  setDeleted(!deleted);
+                }}
+              >
+                {deleted ? <ArrowLeft size={16} aria-hidden="true" /> : <Trash2 size={16} aria-hidden="true" />}
+                {deleted ? "Active history" : "Deleted movements"}
+              </button>
+            )}
             <button
               type="button"
               className={secondaryButton}
@@ -381,24 +454,37 @@ export default function WideTableComponent({
               {loading ? "Loading…" : "Refresh"}
             </button>
 
-            <button
-              type="button"
-              className={primaryButton}
-              disabled={!ready || filtered.length === 0}
-              onClick={exportCSV}
-              title="Export all records matching the current filters"
-            >
-              <Download size={16} aria-hidden="true" />
-              Export CSV
-            </button>
+            {!deleted && (
+              <button
+                type="button"
+                className={primaryButton}
+                disabled={!ready || filtered.length === 0}
+                onClick={exportCSV}
+                title="Export all records matching the current filters"
+              >
+                <Download size={16} aria-hidden="true" />
+                Export CSV
+              </button>
+            )}
           </div>
         </header>
+
+        {isAdmin && !deleted && lastDeleted?.movement === movement && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-sm text-blue-950">
+            <p role="status">
+              {isSale ? `Sale ${lastDeleted.invoice}` : "Restock"} for {lastDeleted.date} deleted. Stock updated.
+            </p>
+            <button type="button" className={secondaryButton} onClick={() => openAction(lastDeleted, true)}>
+              <Undo2 size={16} aria-hidden="true" /> Undo
+            </button>
+          </div>
+        )}
 
         {/* Summary for the current filters */}
         <dl className="grid grid-cols-2 gap-3 lg:grid-cols-3">
           {[
-            [isSale ? "Sale records" : "Restock records", filtered.length],
-            [isSale ? "Units delivered" : "Units received", summary.units],
+            [deleted ? "Deleted records" : isSale ? "Sale records" : "Restock days", filtered.length],
+            [deleted ? "Units in deleted records" : isSale ? "Units delivered" : "Units received", summary.units],
             ["Movement value", money.format(summary.value)],
           ].map(([label, value], index) => (
             <div
@@ -589,9 +675,26 @@ export default function WideTableComponent({
                         <td className={`${cell} sticky left-0 z-[1] whitespace-nowrap border-r border-slate-200 bg-white font-semibold text-[#122738]`}>
                           {isSale ? row.invoice || "—" : row.date || "—"}
                           {row.reason && (
-                            <span className="mt-1 block max-w-44 whitespace-normal break-words text-xs font-normal text-slate-600">
+                            <span className="mt-1 block max-w-44 whitespace-pre-line break-words text-xs font-normal text-slate-600">
                               {row.reason}
                             </span>
+                          )}
+                          {row.deletedAt && (
+                            <span className="mt-1 block whitespace-normal text-xs font-normal text-slate-600">
+                              Deleted {row.deletedAt}
+                            </span>
+                          )}
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              aria-label={`${deleted ? "Undo deletion of" : "Delete"} ${row.movement} ${row.invoice} ${row.distributor} ${row.date}`}
+                              className={`history-button mt-1 flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold ${deleted
+                                ? "text-blue-800 hover:bg-blue-100" : "text-rose-700 hover:bg-rose-50"}`}
+                              onClick={() => openAction(row, deleted)}
+                            >
+                              {deleted ? <Undo2 size={15} aria-hidden="true" /> : <Trash2 size={15} aria-hidden="true" />}
+                              {deleted ? "Undo" : "Delete"}
+                            </button>
                           )}
                         </td>
 
@@ -676,6 +779,53 @@ export default function WideTableComponent({
           )}
         </section>
       </div>
+      {target && isAdmin && (
+        <StockDialog
+          title={target.restore ? "Undo deletion?" : `Delete ${target.row.movement}?`}
+          busy={busy}
+          onClose={() => setTarget(null)}
+        >
+          <div className="space-y-4 p-5 text-sm text-slate-700">
+            <p className="font-semibold text-slate-900">
+              {isSale ? `Invoice ${target.row.invoice} · ${target.row.distributor} · ` : "Restocks · "}
+              {target.row.date}
+            </p>
+            <p>
+              {target.restore
+                ? "This restores the entire deleted row."
+                : isSale
+                  ? "This deletes all sales grouped under this invoice, distributor and date."
+                  : "This deletes all restocks in this day’s row."}{" "}
+              {target.removesStock
+                ? `It removes ${target.row.units} units from stock.`
+                : `It adds ${target.row.units} units back to stock.`}
+            </p>
+            <ul className="divide-y divide-slate-200 rounded-xl bg-slate-50 px-3">
+              {columns.filter((column) => target.row.quantities.has(column.key)).map((column) => (
+                <li key={column.key} className="flex justify-between gap-3 py-2">
+                  <span>{column.watts} {column.typeName}</span>
+                  <strong className="tabular-nums">{target.row.quantities.get(column.key)}</strong>
+                </li>
+              ))}
+            </ul>
+            {!target.restore && <p>You can undo this from Deleted movements.</p>}
+            {actionError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-800">{actionError}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" className={secondaryButton} disabled={busy} onClick={() => setTarget(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={target.restore ? primaryButton : `${button} bg-rose-700 text-white hover:bg-rose-800`}
+                disabled={busy}
+                onClick={confirmAction}
+              >
+                {busy ? "Updating…" : target.restore ? "Restore movement" : "Delete movement"}
+              </button>
+            </div>
+          </div>
+        </StockDialog>
+      )}
     </main>
   );
 }

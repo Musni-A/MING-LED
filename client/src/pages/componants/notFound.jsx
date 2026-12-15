@@ -1,5 +1,5 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { 
   Home, 
   ArrowLeft, 
@@ -8,8 +8,31 @@ import {
   Compass,
   Zap
 } from 'lucide-react';
+import { canVisit } from '../commonFun/account';
+
+const QUICK_ROUTES = [
+  { label: 'Dashboard', path: '/dashboard' },
+  { label: 'Employees', path: '/employee' },
+  { label: 'Finished goods', path: '/finishedGoods' },
+  { label: 'Parts inventory', path: '/inventory' },
+  { label: 'Attendance', path: '/attendance' },
+  { label: 'Reports', path: '/reports' },
+  { label: 'My profile', path: '/profile' },
+];
 
 const NotFound = () => {
+  const navigate = useNavigate();
+  const [query, setQuery] = useState('');
+  const jobRole = localStorage.getItem('jobRole');
+  const visibleRoutes = QUICK_ROUTES.filter((item) =>
+    jobRole ? canVisit(jobRole, item.path) : item.path === '/profile'
+  );
+  const filteredRoutes = query.trim()
+    ? visibleRoutes.filter((item) =>
+        item.label.toLowerCase().includes(query.trim().toLowerCase())
+      )
+    : visibleRoutes;
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 flex items-center justify-center p-4">
       <div className="max-w-2xl w-full">
@@ -52,8 +75,8 @@ const NotFound = () => {
                 Oops! You have wandered off the path
               </h2>
               <p className="text-slate-500 text-sm max-w-md mx-auto">
-                The page you are looking for doesn't exist or has been moved. 
-                Let's get you back on track!
+                The page you are looking for doesn&apos;t exist or has been moved. 
+                Let&apos;s get you back on track!
               </p>
             </div>
             
@@ -64,9 +87,10 @@ const NotFound = () => {
                 className="flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-[#122738] to-blue-600 hover:to-blue-700 text-white rounded-xl font-medium transition-all shadow-sm hover:shadow-md"
               >
                 <Home size={18} />
-                Back to Dashboard
+                Back to Home
               </Link>
               <button
+                type="button"
                 onClick={() => window.history.back()}
                 className="flex items-center justify-center gap-2 px-4 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-medium transition-all"
               >
@@ -75,16 +99,18 @@ const NotFound = () => {
               </button>
             </div>
             
-            {/* Search Bar */}
+            {/* Quick Filter */}
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4" />
               <input
                 type="text"
-                placeholder="Search for what you're looking for..."
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Jump to a workspace page..."
                 className="w-full pl-10 pr-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    window.location.href = `/search?q=${e.target.value}`;
+                  if (e.key === 'Enter' && filteredRoutes[0]) {
+                    navigate(filteredRoutes[0].path);
                   }
                 }}
               />
@@ -94,21 +120,15 @@ const NotFound = () => {
           {/* Footer Links */}
           <div className="px-8 py-4 bg-slate-50 border-t border-slate-200">
             <div className="flex flex-wrap justify-center gap-6 text-sm">
-              <Link to="/" className="text-slate-600 hover:text-blue-600 transition-colors">
-                Dashboard
-              </Link>
-              <Link to="/users" className="text-slate-600 hover:text-blue-600 transition-colors">
-                Users
-              </Link>
-              <Link to="/attendance" className="text-slate-600 hover:text-blue-600 transition-colors">
-                Attendance
-              </Link>
-              <Link to="/zkteco" className="text-slate-600 hover:text-blue-600 transition-colors">
-                ZKTeco
-              </Link>
-              <Link to="/settings" className="text-slate-600 hover:text-blue-600 transition-colors">
-                Settings
-              </Link>
+              {filteredRoutes.map((route) => (
+                <Link
+                  key={route.path}
+                  to={route.path}
+                  className="text-slate-600 hover:text-blue-600 transition-colors"
+                >
+                  {route.label}
+                </Link>
+              ))}
             </div>
           </div>
         </div>
@@ -116,7 +136,7 @@ const NotFound = () => {
         {/* Fun Fact */}
         <div className="mt-4 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
           <Zap size={12} className="text-amber-400 fill-amber-400" />
-          <span>Tip: Double-check the URL or use the search bar above</span>
+          <span>Tip: Double-check the URL or pick a page above</span>
           <Zap size={12} className="text-amber-400 fill-amber-400" />
         </div>
       </div>

@@ -4,6 +4,7 @@ import { rateLimit } from "express-rate-limit";
 import { body, validationResult } from "express-validator";
 import { clientOrigin } from "../config.mjs";
 import { User } from "../mongoose/schema/users.mjs";
+import { revokeUserSessions } from "../middleware/auth.mjs";
 import { sendPasswordResetNotice, sendResetEmail } from "../util/email.mjs";
 import { hashPassword, PASSWORD_RULE, validPassword } from "../util/helper.mjs";
 
@@ -113,6 +114,7 @@ router.post("/auth/reset-password", limit(20), async (req, res) => {
     );
     if (!user) return res.status(400).json(invalidLink);
 
+    await revokeUserSessions(user._id);
     void sendPasswordResetNotice(user.email).catch(() => {
         console.error("Could not deliver password reset notification.");
     });

@@ -46,5 +46,15 @@ export function createApp() {
     app.use('/api', finishingGoodsHistoryRouter);
     app.use('/api', PartsHistoryRouter);
     app.use('/api', attendanceRouter);
+
+    app.use((err, _req, res, next) => {
+        if (res.headersSent) return next(err);
+        if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+            return res.status(400).json({ message: 'Invalid JSON request body.' });
+        }
+        console.error('Unhandled request error:', err?.name || 'Error');
+        return res.status(500).json({ message: 'Internal server error.' });
+    });
+
     return app;
 }
