@@ -32,8 +32,8 @@ import {
   verifyPasswordOtp,
 } from "../../api/userAPI";
 
-import { useLoaderData } from "react-router-dom";
-import { DEPARTMENTS, DEPARTMENT_ROLES, passwordError as validatePassword, saveAccount } from "../commonFun/account";
+import { useLoaderData, useNavigate } from "react-router-dom";
+import { DEPARTMENTS, DEPARTMENT_ROLES, homeForRole, passwordError as validatePassword, saveAccount } from "../commonFun/account";
 
 const MAX_PROFILE_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
 const PROFILE_IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -185,6 +185,7 @@ const profileStyles = `
 
 export default function Profile() {
   const account = useLoaderData();
+  const navigate = useNavigate();
   const [userData, setUserData] = useState(account);
   const [saving, setSaving]                   = useState(false);
   const [isEditing, setIsEditing]             = useState(false);
@@ -539,6 +540,10 @@ export default function Profile() {
       setFormData(response.data);
       saveAccount(response.data);
       setIsEditing(false);
+      if (response.data.jobRole !== account.jobRole) {
+        navigate(homeForRole(response.data.jobRole), { replace: true });
+        return;
+      }
       toast.success('Profile updated successfully');
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to update profile');
@@ -881,6 +886,11 @@ export default function Profile() {
                   </div>
 
                 </div>
+                {isEditing && userData.jobRole === "Admin" && formData.jobRole !== "Admin" && (
+                  <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+                    Saving this role will remove your admin access. Another admin must remain active.
+                  </p>
+                )}
               </div>
             </div>
 

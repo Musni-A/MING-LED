@@ -3,13 +3,62 @@ import { body, matchedData, validationResult } from "express-validator";
 import { isObjectIdOrHexString } from "mongoose";
 import { DEPARTMENT_ROLES, User } from "../mongoose/schema/users.mjs";
 import { hashPassword, PASSWORD_RULE, validPassword } from "../util/helper.mjs";
-import { isAuthenticated, requireRoles } from "../middleware/auth.mjs";
+import { isAuthenticated, requireRoles, revokeUserSessions } from "../middleware/auth.mjs";
 import authRouter, { changePassword } from "./auth.mjs";
 import profileImageRouter from "./profileImage.mjs";
 
 const router = Router();
 const adminFields = ["department", "jobRole", "deviceUserId"];
 const directoryFields = "-username -email -emailVerifiedAt";
+const accountChanged = { message: "The account changed. Refresh and try again." };
+class LastAdminError extends Error {}
+
+// A pending removal cannot count as the remaining admin in another request.
+// Expiry releases a reservation if a server stops before finishing the change.
+const availableAdmin = {
+    jobRole: "Admin",
+    deactivatedAt: null,
+    $or: [{ adminChangeUntil: null }, { $expr: { $lte: ["$adminChangeUntil", "$$NOW"] } }],
+};
+
+async function updateAccount(actor, user, update) {
+    const changes = update.$set;
+    const filter = { _id: user._id, jobRole: user.jobRole, deactivatedAt: null };
+    // A verified login email must never be overwritten by a stale profile form.
+    if (Object.hasOwn(changes, "username")) filter.emailVerifiedAt = null;
+    const removesAdmin = user.jobRole === "Admin" &&
+        (changes.deactivatedAt || (changes.jobRole && changes.jobRole !== "Admin"));
+    const options = { returnDocument: "after", runValidators: true };
+    if (!removesAdmin) return User.findOneAndUpdate(filter, update, options);
+
+    const until = new Date(Date.now() + 30_000);
+    const claim = await User.updateOne(
+        { _id: user._id, ...availableAdmin },
+        { $set: { adminChangeUntil: until } },
+        { timestamps: false }
+    );
+    if (!claim.matchedCount) return null;
+
+    const reservation = { _id: user._id, adminChangeUntil: until };
+    let updated;
+    try {
+        // For changes to another admin, the requesting admin must still have access.
+        const remainingId = actor._id.equals(user._id) ? { $ne: user._id } : actor._id;
+        if (!await User.exists({ ...availableAdmin, _id: remainingId })) {
+            throw new LastAdminError("At least one active admin is required. Assign another admin first.");
+        }
+        updated = await User.findOneAndUpdate(
+            { ...filter, ...reservation, $expr: { $gt: ["$adminChangeUntil", "$$NOW"] } },
+            { ...update, $unset: { ...update.$unset, adminChangeUntil: 1 } },
+            options
+        );
+        return updated;
+    } finally {
+        if (!updated) {
+            await User.updateOne(reservation, { $unset: { adminChangeUntil: 1 } }, { timestamps: false });
+        }
+    }
+}
 
 function validRole(department, jobRole) {
     return typeof department === "string" && Object.hasOwn(DEPARTMENT_ROLES, department) &&
@@ -61,6 +110,7 @@ router.use(authRouter, profileImageRouter);
 
 router.param("id", (req, res, next, id) => {
     if (!isObjectIdOrHexString(id)) return res.status(400).json({ message: "Invalid user ID." });
+    req.params.id = id.toLowerCase();
     next();
 });
 
@@ -78,11 +128,11 @@ router.post("/register", isAuthenticated, requireRoles("Admin"), registration, a
 });
 
 router.get("/users", isAuthenticated, async (req, res) => {
-    res.json(await User.find().select(directoryFields));
+    res.json(await User.find({ deactivatedAt: null }).select(directoryFields));
 });
 
 router.get("/users/:id", isAuthenticated, async (req, res) => {
-    const user = await User.findById(req.params.id).select(directoryFields);
+    const user = await User.findOne({ _id: req.params.id, deactivatedAt: null }).select(directoryFields);
     if (!user) return res.status(404).json({ message: "User not found." });
     res.json(user);
 });
@@ -99,7 +149,7 @@ router.patch("/users/:id", isAuthenticated, async (req, res) => {
     if (!isAdmin && !isSelf) {
         return res.status(403).json({ message: "You can only update your own profile." });
     }
-    const user = isSelf ? req.user : await User.findById(req.params.id);
+    const user = isSelf ? req.user : await User.findOne({ _id: req.params.id, deactivatedAt: null });
     if (!user) return res.status(404).json({ message: "User not found." });
 
     const changed = (key) => Object.hasOwn(data, key) && data[key] !== user[key];
@@ -124,25 +174,30 @@ router.patch("/users/:id", isAuthenticated, async (req, res) => {
         return res.status(400).json({ message: "No editable fields were submitted." });
     }
 
-    // A verified login email must never be overwritten by a stale profile form.
-    const filter = { _id: user._id };
-    if (Object.hasOwn(updates, "username")) filter.emailVerifiedAt = null;
-    const updated = await User.findOneAndUpdate(filter, { $set: updates }, {
-        returnDocument: "after",
-        runValidators: true,
-    });
-    if (!updated) return res.status(409).json({ message: "The account changed. Refresh and try again." });
+    const updated = await updateAccount(req.user, user, { $set: updates });
+    if (!updated) return res.status(409).json(accountChanged);
     res.json(updated);
 });
 
 router.delete("/users/:id", isAuthenticated, requireRoles("Admin"), async (req, res) => {
-    const deleted = await User.findByIdAndDelete(req.params.id).select("_id");
-    if (!deleted) return res.status(404).json({ message: "User not found." });
-    res.json({ message: "Deleted successfully.", id: deleted.id });
+    if (req.user.id === req.params.id) {
+        return res.status(403).json({ message: "You cannot deactivate your own account." });
+    }
+    const user = await User.findOne({ _id: req.params.id, deactivatedAt: null }).select("jobRole");
+    if (!user) return res.status(404).json({ message: "User not found." });
+    const deactivated = await updateAccount(req.user, user, {
+        $set: { deactivatedAt: new Date(), deactivatedBy: req.user._id },
+        $inc: { authVersion: 1 },
+        $unset: { resetTokenHash: 1, resetExpiresAt: 1 },
+    });
+    if (!deactivated) return res.status(409).json(accountChanged);
+    await revokeUserSessions(deactivated._id);
+    res.json({ message: "Employee deactivated.", id: deactivated.id });
 });
 
 router.use((error, _req, res, next) => {
     if (res.headersSent) return next(error);
+    if (error instanceof LastAdminError) return res.status(403).json({ message: error.message });
     if (error.code === 11000) {
         const field = error.keyPattern?.email ? "email address" : "username";
         return res.status(409).json({ message: `This ${field} is already in use.` });

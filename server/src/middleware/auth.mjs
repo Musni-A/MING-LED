@@ -17,10 +17,22 @@ export function endSession(req, res) {
     });
 }
 
+export async function revokeUserSessions(userId) {
+    // connect-mongo stores the session as JSON. Match the exact, server-issued ObjectId.
+    try {
+        await User.db.collection("sessions").deleteMany({
+            session: { $regex: `"userId":"${userId.toHexString()}"` },
+        });
+    } catch (error) {
+        // The account status and authVersion still block access if cleanup fails.
+        console.error("Could not remove revoked sessions.", error.name);
+    }
+}
+
 export async function isAuthenticated(req, res, next) {
     try {
         const user = req.session?.userId
-            ? await User.findById(req.session.userId).select("+authVersion")
+            ? await User.findOne({ _id: req.session.userId, deactivatedAt: null }).select("+authVersion")
             : null;
         // Sessions issued before versioning are valid until the first password change.
         if (!user || user.authVersion !== (req.session.authVersion ?? 0)) {

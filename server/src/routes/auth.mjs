@@ -18,15 +18,16 @@ const loginLimit = rateLimit({
 
 router.use(passwordRecovery, verification);
 
-router.post("/login", loginLimit, async (req, res) => {
+router.post("/login", loginLimit, async (req, res, next) => {
     const { username, password } = req.body ?? {};
     if (typeof username !== "string" || !username.trim() || typeof password !== "string" || !password) {
         return res.status(400).json({ message: "Enter your username or verified email and password." });
     }
     const identifier = username.trim();
     const user = await User.findOne({
+        deactivatedAt: null,
         username: identifier.includes("@") ? identifier.toLowerCase() : identifier,
-    }).select("+password +authVersion");
+    }).select("password authVersion");
 
     if (!user || !(await comparePassword(password, user.password))) {
         return res.status(401).json({ message: "Invalid username or password." });
@@ -37,8 +38,10 @@ router.post("/login", loginLimit, async (req, res) => {
     req.session.userId = user.id;
     req.session.authVersion = user.authVersion;
     await saveSession(req);
-
-    const sendUser = user.toJSON();
+    // Recheck access after password verification in case the account changed during login.
+    next();
+}, isAuthenticated, (req, res) => {
+    const sendUser = req.user.toJSON();
     delete sendUser.username;
     res.json({ message: "Login successful", sendUser, loggedIn: true });
 });
@@ -68,7 +71,7 @@ export async function changePassword(req, res) {
     if (!validPassword(newPassword)) {
         return res.status(400).json({ message: PASSWORD_RULE });
     }
-    const credentials = await User.findById(user._id).select("+password +authVersion");
+    const credentials = await User.findOne({ _id: user._id, deactivatedAt: null }).select("+password +authVersion");
     if (typeof currentPassword !== "string" || !credentials ||
         credentials.authVersion !== user.authVersion ||
         !(await comparePassword(currentPassword, credentials.password))) {
@@ -76,7 +79,7 @@ export async function changePassword(req, res) {
     }
 
     const updated = await User.findOneAndUpdate(
-        { _id: user._id, password: credentials.password, email: authorization.email },
+        { _id: user._id, deactivatedAt: null, password: credentials.password, email: authorization.email },
         {
             $set: { password: await hashPassword(newPassword) },
             $inc: { authVersion: 1 },

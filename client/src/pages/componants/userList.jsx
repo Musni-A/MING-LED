@@ -10,14 +10,14 @@ import {
   Pencil,
   Plus,
   Search,
-  Trash2,
+  UserMinus,
   X,
 } from "lucide-react";
 import toast, { Toaster } from "react-hot-toast";
 
-import { deleteUser, getAllUsers, updateUser } from "../../api/userAPI";
-import { useSearchParams } from "react-router-dom";
-import { DEPARTMENTS, DEPARTMENT_ROLES } from "../commonFun/account";
+import { deactivateUser, getAllUsers, updateUser } from "../../api/userAPI";
+import { useLoaderData, useNavigate, useSearchParams } from "react-router-dom";
+import { DEPARTMENTS, DEPARTMENT_ROLES, homeForRole, saveAccount } from "../commonFun/account";
 import RegisterPage from "./registerUserPage";
 
 const PAGE_SIZE = 6;
@@ -253,6 +253,8 @@ function Dialog({ title, onClose, busy = false, children }) {
 }
 
 export default function UserList() {
+  const account = useLoaderData();
+  const navigate = useNavigate();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -266,7 +268,7 @@ export default function UserList() {
   const [params] = useSearchParams();
   const [showForm, setShowForm] = useState(() => params.get("register") === "1");
   const [editUser, setEditUser] = useState(null);
-  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deactivationTarget, setDeactivationTarget] = useState(null);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState("");
   const saving = useRef(false);
@@ -380,7 +382,7 @@ export default function UserList() {
   function closeEmployeeDialog() {
     if (saving.current) return;
     setEditUser(null);
-    setDeleteTarget(null);
+    setDeactivationTarget(null);
     setFormError("");
   }
 
@@ -428,8 +430,15 @@ export default function UserList() {
         address: editUser.address ?? "",
       };
 
-      await updateUser(editUser._id, details, "updateDetails");
+      const { data: updated } = await updateUser(editUser._id, details, "updateDetails");
       setEditUser(null);
+      if (updated._id === account._id) {
+        saveAccount(updated);
+        if (updated.jobRole !== account.jobRole) {
+          navigate(homeForRole(updated.jobRole), { replace: true });
+          return;
+        }
+      }
       toast.success(`${name} updated.`);
       setReloadKey((key) => key + 1);
     } catch (error) {
@@ -442,24 +451,24 @@ export default function UserList() {
     }
   }
 
-  async function confirmDelete() {
-    if (saving.current || !deleteTarget) return;
+  async function confirmDeactivation() {
+    if (saving.current || !deactivationTarget) return;
 
     saving.current = true;
     setBusy(true);
     setFormError("");
 
     try {
-      await deleteUser(deleteTarget._id);
+      await deactivateUser(deactivationTarget._id);
       setUsers((previous) =>
-        previous.filter((user) => user._id !== deleteTarget._id)
+        previous.filter((user) => user._id !== deactivationTarget._id)
       );
-      setDeleteTarget(null);
-      toast.success(`${deleteTarget.name} deleted.`);
+      setDeactivationTarget(null);
+      toast.success(`${deactivationTarget.name} deactivated.`);
       setReloadKey((key) => key + 1);
     } catch (error) {
       setFormError(
-        error?.response?.data?.message || error?.message || "Could not delete employee."
+        error?.response?.data?.message || error?.message || "Could not deactivate employee."
       );
     } finally {
       saving.current = false;
@@ -483,18 +492,24 @@ export default function UserList() {
           <Pencil size={16} aria-hidden="true" />
         </button>
 
-        <button
-          type="button"
-          className={`${iconButton} hover:bg-rose-50 hover:text-rose-700`}
-          title="Delete employee"
-          aria-label={`Delete ${user.name}`}
-          onClick={() => {
-            setFormError("");
-            setDeleteTarget(user);
-          }}
-        >
-          <Trash2 size={16} aria-hidden="true" />
-        </button>
+        {user._id === account._id ? (
+          <span className="rounded-full bg-blue-50 px-2 py-1 text-xs font-medium text-blue-800">
+            You
+          </span>
+        ) : (
+          <button
+            type="button"
+            className={`${iconButton} hover:bg-rose-50 hover:text-rose-700`}
+            title="Deactivate employee"
+            aria-label={`Deactivate ${user.name}`}
+            onClick={() => {
+              setFormError("");
+              setDeactivationTarget(user);
+            }}
+          >
+            <UserMinus size={16} aria-hidden="true" />
+          </button>
+        )}
       </div>
     );
   }
@@ -512,7 +527,7 @@ export default function UserList() {
             </h2>
             <p className="mt-1 text-sm text-slate-600">
               {!loading && !loadError
-                ? `${users.length} ${users.length === 1 ? "employee" : "employees"}`
+                ? `${users.length} active ${users.length === 1 ? "employee" : "employees"}`
                 : "Manage employee details and access."}
             </p>
           </div>
@@ -864,6 +879,12 @@ export default function UserList() {
                 </select>
               </Field>
 
+              {editUser._id === account._id && editUser.jobRole !== "Admin" && (
+                <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+                  Saving this role will remove your admin access. Another admin must remain active.
+                </p>
+              )}
+
               <Field label="Address">
                 <textarea
                   rows={2}
@@ -893,19 +914,16 @@ export default function UserList() {
         </Dialog>
       )}
 
-      {deleteTarget && (
-        <Dialog title="Delete employee?" onClose={closeEmployeeDialog} busy={busy}>
+      {deactivationTarget && (
+        <Dialog title="Deactivate employee?" onClose={closeEmployeeDialog} busy={busy}>
           <div className="space-y-4 p-5">
             <div className="flex items-start gap-3">
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-rose-50 text-rose-700">
                 <AlertTriangle size={20} aria-hidden="true" />
               </span>
               <div className="text-sm leading-6 text-slate-700">
-                <p>
-                  Permanently delete <strong>{deleteTarget.name}</strong>
-                  {deleteTarget.username && <span> (@{deleteTarget.username})</span>}?
-                </p>
-                <p>This action cannot be undone.</p>
+                <p><strong>{deactivationTarget.name}</strong> will lose access on all devices.</p>
+                <p className="mt-2">Their account will leave the active directory. Attendance and transaction history will stay available.</p>
               </div>
             </div>
 
@@ -919,9 +937,9 @@ export default function UserList() {
               <button type="button" className={secondary} disabled={busy} onClick={closeEmployeeDialog}>
                 Cancel
               </button>
-              <button type="button" className={danger} disabled={busy} onClick={confirmDelete}>
+              <button type="button" className={danger} disabled={busy} onClick={confirmDeactivation}>
                 {busy && <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />}
-                {busy ? "Deleting…" : "Delete employee"}
+                {busy ? "Deactivating…" : "Deactivate employee"}
               </button>
             </div>
           </div>

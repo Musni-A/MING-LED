@@ -39,6 +39,7 @@ async function issueLink(email) {
     const user = await User.findOneAndUpdate(
         {
             email,
+            deactivatedAt: null,
             emailVerifiedAt: { $ne: null },
             $or: [
                 { resetExpiresAt: null },
@@ -73,7 +74,7 @@ router.post("/auth/forgot-password", limit(10),
         }
         const { email } = req.body;
         // Check eligibility separately so the resend cooldown never looks like an unverified email.
-        const verified = await User.exists({ email, emailVerifiedAt: { $ne: null } });
+        const verified = await User.exists({ email, deactivatedAt: null, emailVerifiedAt: { $ne: null } });
         if (!verified) return res.status(400).json(verifiedEmailRequired);
 
         if (!process.env.RESEND_API_KEY || !process.env.RESEND_FROM) {
@@ -99,6 +100,7 @@ router.post("/auth/reset-password", limit(20), async (req, res) => {
     const user = await User.findOneAndUpdate(
         {
             resetTokenHash: digest(token),
+            deactivatedAt: null,
             resetExpiresAt: { $gt: new Date() },
             emailVerifiedAt: { $ne: null },
         },

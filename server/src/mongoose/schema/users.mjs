@@ -52,6 +52,9 @@ const usersSchema = new mongoose.Schema({
         select: false,
     },
     authVersion: { type: Number, default: 0, select: false },
+    deactivatedAt: { type: Date, default: null, select: false },
+    deactivatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", select: false },
+    adminChangeUntil: { type: Date, select: false },
     resetTokenHash: { type: String, select: false, index: true, sparse: true },
     resetExpiresAt: { type: Date, select: false },
     department: {
@@ -78,6 +81,9 @@ const usersSchema = new mongoose.Schema({
         transform(_doc, result) {
             delete result.password;
             delete result.authVersion;
+            delete result.deactivatedAt;
+            delete result.deactivatedBy;
+            delete result.adminChangeUntil;
             delete result.resetTokenHash;
             delete result.resetExpiresAt;
             return result;

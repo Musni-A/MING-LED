@@ -65,7 +65,7 @@ function maskEmail(email) {
 }
 
 async function findSessionUser(req, res) {
-    const user = await User.findById(req.session.userId).select("+password");
+    const user = await User.findOne({ _id: req.session.userId, deactivatedAt: null }).select("+password");
     if (!user) {
         res.status(401).json({ message: "Your account could not be found. Please sign in again." });
         return null;
@@ -284,7 +284,7 @@ router.post(
             }
 
             const verified = await User.findOneAndUpdate(
-                { _id: user._id, email: user.email ?? null },
+                { _id: user._id, deactivatedAt: null, email: user.email ?? null },
                 {
                     $set: { email: challenge.email, username: challenge.email, emailVerifiedAt: new Date() },
                     $unset: { resetTokenHash: 1, resetExpiresAt: 1 },

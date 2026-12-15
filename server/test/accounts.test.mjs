@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import bcrypt from "bcrypt";
 import mongoose from "mongoose";
 import { User } from "../src/mongoose/schema/users.mjs";
 import { hashPassword, validPassword } from "../src/util/helper.mjs";
@@ -28,8 +29,12 @@ test("optional employee fields accept blanks and validate provided values", asyn
 });
 
 test("account serialization omits internal fields even if explicitly loaded", () => {
-    const user = new User({ ...employee, resetTokenHash: "test", resetExpiresAt: new Date() });
-    for (const key of ["password", "authVersion", "resetTokenHash", "resetExpiresAt"]) {
+    const user = new User({
+        ...employee, resetTokenHash: "test", resetExpiresAt: new Date(),
+        deactivatedAt: new Date(), deactivatedBy: new mongoose.Types.ObjectId(), adminChangeUntil: new Date(),
+    });
+    for (const key of ["password", "authVersion", "resetTokenHash", "resetExpiresAt",
+        "deactivatedAt", "deactivatedBy", "adminChangeUntil"]) {
         assert.equal(Object.hasOwn(user.toJSON(), key), false);
     }
 });
@@ -95,10 +100,12 @@ test("account API with local MongoDB and mocked email", { skip: !testUri }, asyn
         return new URLSearchParams(link.hash.slice(1)).get("token");
     }
     await User.init();
-    await User.create({
+    const originalAdmin = await User.create({
         ...employee, email: "admin@example.com", username: "admin", department: "Admin",
         jobRole: "Admin", password: await hashPassword(employee.password),
     });
+    // Existing installations have no deactivation field on older accounts.
+    await User.collection.updateOne({ _id: originalAdmin._id }, { $unset: { deactivatedAt: 1 } });
     const admin = await login("admin", employee.password);
     assert.equal(admin.status, 200);
     assert.ok(admin.cookie);
@@ -222,20 +229,154 @@ test("account API with local MongoDB and mocked email", { skip: !testUri }, asyn
         assert.equal((await request("GET", clockPage, undefined, staff.cookie)).status, 403);
     });
 
-    await t.test("deletion returns only a confirmation and ID, with distinct failure statuses", async () => {
+    const adminId = admin.body.sendUser._id;
+    const deactivate = (target, cookie = admin.cookie) =>
+        request("DELETE", "/users/" + target, undefined, cookie);
+    const changeRole = (target, role, cookie = admin.cookie) =>
+        request("PATCH", "/users/" + target, { upType: "updateDetails", data: role }, cookie);
+    const staffRole = { department: "Factory", jobRole: "Factory-Staff" };
+    const adminRole = { department: "Admin", jobRole: "Admin" };
+    async function addAdmin(username) {
+        const created = await request("POST", "/register", {
+            ...employee, ...adminRole, username, email: username + "@example.com",
+        }, admin.cookie);
+        assert.equal(created.status, 201);
+        const account = await login(username, employee.password);
+        assert.equal(account.status, 200);
+        return { id: created.body._id, cookie: account.cookie };
+    }
+
+    await t.test("admins cannot deactivate themselves or demote the last active admin", async () => {
+        for (const target of [adminId, adminId.toUpperCase()]) {
+            const result = await deactivate(target);
+            assert.equal(result.status, 403);
+            assert.match(result.body.message, /your own account/);
+            const demotion = await changeRole(target, staffRole);
+            assert.equal(demotion.status, 403);
+            assert.match(demotion.body.message, /active admin/);
+        }
+        const record = await User.findById(adminId).select("+adminChangeUntil");
+        assert.equal(record.jobRole, "Admin");
+        assert.equal(record.adminChangeUntil, undefined);
+        assert.equal((await request("GET", "/me", undefined, admin.cookie)).status, 200);
+    });
+
+    await t.test("deactivation revokes all devices and reset links while keeping the employee record", async () => {
         const current = await login(employee.email, "NewPassword1");
-        assert.equal((await request("DELETE", path, undefined, current.cookie)).status, 403);
-        assert.equal((await request("DELETE", "/users/bad-id", undefined, admin.cookie)).status, 400);
-        const failure = t.mock.method(User, "findByIdAndDelete", () => { throw new Error("Database unavailable"); });
-        const failedDelete = await request("DELETE", path, undefined, admin.cookie);
+        const second = await login(employee.email, "NewPassword1");
+        assert.notEqual(current.cookie, second.cookie);
+        const token = await nextLink();
+        const before = await User.findById(id).select("+authVersion");
+        const sessions = mongoose.connection.collection("sessions");
+        const stored = await sessions.find({ session: { $regex: id } }).toArray();
+        assert.ok(stored.length >= 2);
+        assert.equal((await deactivate(adminId, current.cookie)).status, 403);
+        assert.equal((await deactivate("bad-id")).status, 400);
+        const failure = t.mock.method(User, "findOneAndUpdate", () => { throw new Error("Database unavailable"); });
+        const failed = await deactivate(id);
         failure.mock.restore();
-        assert.equal(failedDelete.status, 500);
-        assert.doesNotMatch(JSON.stringify(failedDelete.body), /Database unavailable/);
-        const result = await request("DELETE", path, undefined, admin.cookie);
+        assert.equal(failed.status, 500);
+        assert.doesNotMatch(JSON.stringify(failed.body), /Database unavailable/);
+
+        const result = await deactivate(id);
         assert.equal(result.status, 200);
-        assert.deepEqual(result.body, { message: "Deleted successfully.", id });
-        assert.equal((await request("DELETE", path, undefined, admin.cookie)).status, 404);
-        assert.equal((await request("GET", "/me", undefined, current.cookie)).status, 401);
+        assert.deepEqual(result.body, { message: "Employee deactivated.", id });
+        const record = await User.findById(id).select("+deactivatedAt +deactivatedBy +authVersion +resetTokenHash +resetExpiresAt");
+        assert.ok(record.deactivatedAt instanceof Date);
+        assert.equal(record.deactivatedBy.toString(), adminId);
+        assert.equal(record.authVersion, before.authVersion + 1);
+        assert.equal(record.resetTokenHash, undefined);
+        assert.equal(record.resetExpiresAt, undefined);
+        assert.equal(record.deviceUserId, "0017");
+        assert.equal(await sessions.countDocuments({ session: { $regex: id } }), 0);
+        // Even an in-flight request that writes a stale session back cannot regain access.
+        await sessions.insertMany(stored);
+        for (const device of [current, second]) {
+            const result = await request("GET", "/me", undefined, device.cookie);
+            assert.equal(result.status, 401);
+            assert.equal(result.body.code, "SESSION_EXPIRED");
+        }
+        assert.equal((await login(employee.email, "NewPassword1")).status, 401);
+        assert.equal((await forgot(employee.email)).status, 400);
+        assert.equal((await reset(token, "AnotherPassword1")).status, 400);
+        assert.equal((await deactivate(id)).status, 404);
+        assert.equal((await request("GET", path, undefined, admin.cookie)).status, 404);
+        assert.equal((await patch({ name: "Changed" })).status, 404);
+        const directory = await request("GET", "/users", undefined, admin.cookie);
+        assert.deepEqual(directory.body.map((user) => user._id), [adminId]);
+        assert.equal((await request("POST", "/register", employee, admin.cookie)).status, 409);
+    });
+
+    await t.test("deactivation during password verification prevents a new session", async (t) => {
+        const username = "concurrent-login";
+        const created = await request("POST", "/register", {
+            ...employee, username, email: "concurrent@example.com",
+        }, admin.cookie);
+        assert.equal(created.status, 201);
+        const compare = bcrypt.compare;
+        t.mock.method(bcrypt, "compare", async (...args) => {
+            const valid = await compare(...args);
+            assert.equal((await deactivate(created.body._id)).status, 200);
+            return valid;
+        });
+        const result = await login(username, employee.password);
+        assert.equal(result.status, 401);
+        assert.equal(result.body.sendUser, undefined);
+        const sessions = mongoose.connection.collection("sessions");
+        assert.equal(await sessions.countDocuments({ session: { $regex: created.body._id } }), 0);
+    });
+
+    await t.test("resync keeps past attendance and omits inactive staff from later rosters", async () => {
+        await User.updateOne({ _id: id }, { deactivatedAt: new Date("2026-12-10T03:00:00Z") });
+        for (const date of ["2026-12-09", "2026-12-11"]) {
+            const grant = await request("POST", "/attendance/android-code", { date }, admin.cookie);
+            const upload = await request("POST", "/attendance/android-sync", {
+                date, punches: [["32", "12:20:00"]],
+            }, undefined, "Bearer " + grant.body.code);
+            assert.equal(upload.status, 200);
+            const result = await request("GET", "/attendance?date=" + date, undefined, admin.cookie);
+            const row = result.body.rows.find((row) => row.deviceUserId === "0017");
+            if (date === "2026-12-09") {
+                assert.equal(row.employeeName, employee.name);
+                assert.equal(row.department, employee.department);
+                assert.deepEqual(row.punches, [date + "T08:30:00", date + "T12:05:10"]);
+            } else {
+                assert.equal(row, undefined);
+            }
+        }
+    });
+
+    await t.test("a second admin can step down or be deactivated and cannot reuse an Android code", async () => {
+        const other = await addAdmin("second-admin");
+        assert.equal((await deactivate(adminId)).status, 403);
+        assert.equal((await changeRole(other.id, staffRole, other.cookie)).status, 200);
+        assert.equal((await deactivate(adminId, other.cookie)).status, 403);
+        assert.equal((await changeRole(other.id, adminRole)).status, 200);
+        const date = "2026-12-09";
+        const grant = await request("POST", "/attendance/android-code", { date }, other.cookie);
+        assert.equal(grant.status, 201);
+        assert.equal((await deactivate(other.id)).status, 200);
+        const upload = await request("POST", "/attendance/android-sync", {
+            date, punches: [["32", "13:15:00"]],
+        }, undefined, "Bearer " + grant.body.code);
+        assert.equal(upload.status, 403);
+        assert.equal((await request("GET", "/me", undefined, other.cookie)).status, 401);
+        assert.equal((await changeRole(adminId, staffRole)).status, 403);
+    });
+
+    await t.test("simultaneous changes cannot remove both remaining admins", async () => {
+        const other = await addAdmin("third-admin");
+        const results = await Promise.all([
+            changeRole(adminId, staffRole),
+            changeRole(other.id, staffRole, other.cookie),
+        ]);
+        assert.ok(results.every(({ status }) => [200, 403, 409].includes(status)));
+        assert.ok(results.some(({ status }) => status !== 200));
+        assert.ok(await User.exists({ deactivatedAt: null, jobRole: "Admin" }));
+        assert.equal(await User.countDocuments({ adminChangeUntil: { $ne: null } }), 0);
+    });
+
+    await t.test("logout still ends the requesting session", async () => {
         assert.equal((await request("POST", "/logout", {}, admin.cookie)).status, 200);
         assert.equal((await request("GET", "/me", undefined, admin.cookie)).status, 401);
     });

@@ -85,6 +85,20 @@ function savedRows(date) {
     return Attendance.find({ date }).sort({ deviceUserId: 1 }).select("-_id -__v -createdAt").lean();
 }
 
+// A clock can upload earlier shifts after an account has been deactivated.
+function attendanceEmployees(date, timeZone, deviceUserId) {
+    return User.find({
+        deviceUserId,
+        $or: [
+            { deactivatedAt: null },
+            { $expr: { $gte: [
+                { $dateToString: { date: "$deactivatedAt", format: "%Y-%m-%d", timezone: timeZone } },
+                date,
+            ] } },
+        ],
+    }).select("name department deviceUserId").lean();
+}
+
 async function saveRows(rows, date, timeZone, source) {
     const records = rows.filter((row) => row.deviceUserId);
     if (!records.length) return;
@@ -127,15 +141,14 @@ router.post("/attendance/android-sync", limit, async (req, res) => {
         _id: codeHash(token), date, expiresAt: { $gt: new Date() },
     });
     if (!grant) return res.status(401).json(invalidCode);
-    const adminUser = await User.findById(grant.admin).select("jobRole +authVersion");
+    const adminUser = await User.findOne({ _id: grant.admin, deactivatedAt: null }).select("jobRole +authVersion");
     if (adminUser?.jobRole !== "Admin" || adminUser.authVersion !== grant.authVersion) {
         return res.status(403).json(invalidCode);
     }
 
     const timeZone = getTimeZone();
     const [employees, saved] = await Promise.all([
-        User.find({ deviceUserId: { $exists: true, $nin: ["", null] } })
-            .select("name department deviceUserId").lean(),
+        attendanceEmployees(date, timeZone, { $exists: true, $nin: ["", null] }),
         savedRows(date),
     ]);
     const rows = mergePhonePunches({ date, timeZone, employees, saved, punches });
@@ -199,7 +212,7 @@ router.get("/attendance", admin, async (req, res) => {
 
     const { deviceUsers, logs } = clock;
     const deviceIds = deviceUsers.map((user) => String(user.userId ?? user.deviceUserId ?? "").trim()).filter(Boolean);
-    const employees = await User.find({ deviceUserId: { $in: deviceIds } }).select("name department deviceUserId").lean();
+    const employees = await attendanceEmployees(date, timeZone, { $in: deviceIds });
     const rows = buildAttendanceRows({ deviceUsers, logs, employees, date, timeZone });
     // A phone upload may have completed while the server was waiting for the clock.
     if (await Attendance.exists({ date, source: "android" })) {
