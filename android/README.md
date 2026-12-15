@@ -10,9 +10,11 @@ access to the clock and network access to the MING LED API.
    Keep the code private. The server may still show its clock connection
    error until the first phone upload.
 3. In **MING Attendance**, enter the K1000's local IP and TCP port, typically
-   `4370`. Enter the exact **Server API** address shown on the web page,
-   including `/api`. Verify the destination before sending any records.
-4. Paste the code, tap **Read punches**, check the date, count and destination,
+   `4370`. If the clock requires a **Comm Key**, enter the numeric value
+   provided by your administrator in **Clock Comm Key**. Otherwise leave it blank.
+   Enter the exact **Server API** address shown on the web page, including
+   `/api`. Verify the destination before sending any records.
+4. Paste the website's code into **One-time sync code**, tap **Read punches**, check the date, count and destination,
    then tap **Upload**. Return to the website and tap **Refresh**.
 5. To include later punches for that day, generate another code and repeat.
    Identical device IDs and timestamps are counted only once. Set each
@@ -26,10 +28,16 @@ network URL on the phone and use that same address with `/api` appended.
 Local HTTP on private IPv4 addresses is unencrypted. A phone's `localhost`
 points to the phone itself. Keep the clock on the private network.
 
-The reader supports the ZKTeco TCP attendance format with 40-byte records
-used by this project. It does not support communication-key authentication,
-UDP or other log layouts. Check the device's settings with your administrator
-if it refuses the connection. Do not disable device authentication.
+Version 1.1 supports numeric Comm Key authentication for the standalone ZKTeco
+TCP protocol with 40-byte attendance records. The app responds once if the
+clock requests authentication. It clears the key field when a read starts.
+The key is never saved in preferences or sent to the MING LED API. If the
+clock rejects the key, confirm it with your administrator. Keep authentication
+enabled. UDP and other log layouts remain unsupported.
+
+The [pyzk implementation](https://github.com/fananimi/pyzk/blob/master/zk/base.py)
+was used as an interoperability reference. Firmware compatibility still needs
+to be checked on the physical clock.
 
 The app reads the clock's attendance log, keeps only the selected day's IDs
 and times in memory for upload, and never clears records on the clock. The
@@ -47,3 +55,10 @@ repository root. Alternatively, set `ANDROID_JAR` to the platform's
 The script creates and verifies a locally debug-signed APK. The build directory
 and local signing key are ignored by Git. Use a managed release signing key for
 production distribution.
+
+To run the simulated clock tests from the project root using a JDK, run
+
+```sh
+javac -d android/build/tests android/app/src/main/java/lk/mingled/attendance/ClockReader.java android/test/ClockReaderTest.java
+java -cp android/build/tests lk.mingled.attendance.ClockReaderTest
+```

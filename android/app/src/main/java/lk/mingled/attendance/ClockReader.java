@@ -18,7 +18,7 @@ import java.util.Locale;
 
 /** Read-only ZKTeco TCP attendance pull. No roster, fingerprint or card data is requested. */
 final class ClockReader {
-    private static final int CONNECT = 1000, EXIT = 1001, PREPARE = 1500, DATA = 1501;
+    private static final int CONNECT = 1000, EXIT = 1001, AUTH = 1102, PREPARE = 1500, DATA = 1501;
     private static final int RELEASE_BUFFER = 1502, REQUEST = 1503, READ_CHUNK = 1504;
     private static final int OK = 2000, UNAUTHORIZED = 2005;
     private static final int MAGIC = 0x7d825050, MAX_BYTES = 16 * 1024 * 1024;
@@ -37,12 +37,13 @@ final class ClockReader {
         output = socket.getOutputStream();
     }
 
-    List<String[]> read(LocalDate selected) throws IOException {
+    List<String[]> read(LocalDate selected, char[] commKey) throws IOException {
         deadline = System.nanoTime() + 120_000_000_000L;
-        send(CONNECT);
-        Frame hello = receive();
-        if (hello.command != OK) throw new IOException("The clock refused the connection.");
-        session = hello.session;
+        try {
+            connect(commKey);
+        } finally {
+            Arrays.fill(commKey, '\0');
+        }
         try {
             send(REQUEST, ATTENDANCE);
             Frame response = receive();
@@ -75,6 +76,45 @@ final class ClockReader {
         } finally {
             try { send(EXIT); } catch (IOException ignored) { /* socket closes at the caller */ }
         }
+    }
+
+    private void connect(char[] commKey) throws IOException {
+        send(CONNECT);
+        Frame hello = receive();
+        session = hello.session;
+        sequence = hello.reply;
+        if (hello.command == OK) return;
+        if (hello.command != UNAUTHORIZED) throw new IOException("The clock refused the connection.");
+        if (commKey.length == 0) {
+            throw new IOException("This clock requires a Comm Key. Enter it and tap Read punches again.");
+        }
+        byte[] response = authResponse(commKey, session);
+        try {
+            send(AUTH, response);
+        } finally {
+            Arrays.fill(response, (byte) 0);
+        }
+        Frame result = receive();
+        if (result.command != OK) {
+            throw new IOException("The clock rejected the Comm Key. Check it with your administrator.");
+        }
+        sequence = result.reply;
+    }
+
+    // ZKTeco standalone TCP authentication binds the numeric key to this clock session.
+    private static byte[] authResponse(char[] digits, int session) throws IOException {
+        long key = 0;
+        for (char digit : digits) {
+            if (digit < '0' || digit > '9') throw new IOException("The Comm Key must contain digits only.");
+            key = key * 10 + (digit - '0');
+            if (key > 0xffffffffL) throw new IOException("Comm Key is outside the supported numeric range.");
+        }
+        int mixed = (Integer.reverse((int) key) + session) ^ 0x4f534b5a;
+        int ticks = 50;
+        int word = Integer.rotateLeft(mixed, 16) ^ (ticks * 0x01010101);
+        byte[] response = little(new byte[4]).putInt(word).array();
+        response[2] = (byte) ticks;
+        return response;
     }
 
     static List<String[]> parse(byte[] data, LocalDate selected) throws IOException {
@@ -120,8 +160,12 @@ final class ClockReader {
         message.putShort(10, (short) (65534 - sum));
         sequence = (sequence + 1) % 65535;
         message.putShort(14, (short) sequence);
-        output.write(packet);
-        output.flush();
+        try {
+            output.write(packet);
+            output.flush();
+        } finally {
+            if (command == AUTH) Arrays.fill(packet, (byte) 0);
+        }
     }
 
     private Frame receive() throws IOException {
@@ -136,10 +180,8 @@ final class ClockReader {
         input.readFully(frame);
         ByteBuffer parsed = little(frame);
         int command = parsed.getShort(0) & 0xffff;
-        if (command == UNAUTHORIZED) {
-            throw new IOException("The clock requires a communication key. This app only supports clocks that accept this connection without a key.");
-        }
-        return new Frame(command, parsed.getShort(4) & 0xffff, Arrays.copyOfRange(frame, 8, size));
+        return new Frame(command, parsed.getShort(4) & 0xffff, parsed.getShort(6) & 0xffff,
+            Arrays.copyOfRange(frame, 8, size));
     }
 
     private static IOException unsupported() {
@@ -147,11 +189,12 @@ final class ClockReader {
     }
 
     private static final class Frame {
-        final int command, session;
+        final int command, session, reply;
         final byte[] data;
-        Frame(int command, int session, byte[] data) {
+        Frame(int command, int session, int reply, byte[] data) {
             this.command = command;
             this.session = session;
+            this.reply = reply;
             this.data = data;
         }
     }

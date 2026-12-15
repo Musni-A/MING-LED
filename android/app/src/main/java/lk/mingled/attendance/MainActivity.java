@@ -11,7 +11,7 @@ import android.net.NetworkCapabilities;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
-import android.view.Window;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -24,6 +24,7 @@ import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -32,7 +33,7 @@ public final class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final int navy = Color.rgb(18, 39, 56), blue = Color.rgb(30, 91, 205);
     private final int muted = Color.rgb(69, 89, 111);
-    private EditText server, ip, port, code;
+    private EditText server, ip, port, commKey, code;
     private TextView status;
     private Button action, cancel;
     private ScrollView scroll;
@@ -69,6 +70,12 @@ public final class MainActivity extends Activity {
         ip.setText(settings.getString("ip", ""));
         port = field(card, "TCP port", "4370", InputType.TYPE_CLASS_NUMBER);
         port.setText(settings.getString("port", "4370"));
+        commKey = field(card, "Clock Comm Key", "Only for protected clocks",
+            InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        commKey.setSaveEnabled(false);
+        commKey.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        commKey.setImeOptions(commKey.getImeOptions() | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        text(card, "Used only to connect to the clock. Cleared after each read attempt.", 13, muted, false, 5);
         server = field(card, "Server API", "https://your-server.example/api",
             InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         server.setText(settings.getString("server", ""));
@@ -106,11 +113,14 @@ public final class MainActivity extends Activity {
         }
         settings.edit().putString("ip", value(ip)).putString("port", value(port))
             .putString("server", value(server)).apply();
+        final char[] key = new char[commKey.length()];
+        commKey.getText().getChars(0, key.length, key, 0);
+        commKey.getText().clear();
         busy("Reading the clock for " + date + "…");
         worker.execute(() -> {
             try (Socket socket = wifiSocket()) {
                 socket.connect(new InetSocketAddress(address, tcpPort), 5000);
-                List<String[]> events = new ClockReader(socket).read(date);
+                List<String[]> events = new ClockReader(socket).read(date, key);
                 runOnUiThread(() -> {
                     if (closed) return;
                     if (events.isEmpty()) {
@@ -129,6 +139,9 @@ public final class MainActivity extends Activity {
                 String message = e instanceof SocketTimeoutException || e instanceof java.net.SocketException ?
                     "Could not reach the clock. Check Wi-Fi, the K1000 address and TCP port." : e.getMessage();
                 runOnUiThread(() -> reset(message == null ? "Clock read failed. No data sent." : message, true));
+            } finally {
+                // Also clear the key if Wi-Fi or TCP setup fails before reaching ClockReader.
+                Arrays.fill(key, '\0');
             }
         });
     }
@@ -166,7 +179,7 @@ public final class MainActivity extends Activity {
     }
 
     private void busy(String message) {
-        for (View field : new View[]{ip, port, server, code, action}) field.setEnabled(false);
+        for (View field : new View[]{ip, port, commKey, server, code, action}) field.setEnabled(false);
         cancel.setVisibility(View.GONE);
         action.setText("Please wait…");
         show(message, false);
@@ -176,7 +189,7 @@ public final class MainActivity extends Activity {
         if (closed) return;
         pending = null;
         token = null;
-        for (View field : new View[]{ip, port, server, code, action}) field.setEnabled(true);
+        for (View field : new View[]{ip, port, commKey, server, code, action}) field.setEnabled(true);
         action.setText("Read punches");
         cancel.setVisibility(View.GONE);
         show(message, error);
