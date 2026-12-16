@@ -1,8 +1,11 @@
 import axios from 'axios';
 
 const configuredURL = import.meta.env.VITE_API_URL || '/api';
-// A phone opening the Vite site over Wi-Fi must use the host PC's proxy.
-const baseURL = import.meta.env.DEV && /^https?:\/\/(localhost|127\.0\.0\.1):5000\/api\/?$/.test(configuredURL)
+// The APK serves its UI at the API origin. The installed web app uses the
+// hosting provider's same-origin /api rewrite so session cookies stay first-party.
+const proxy = /^https?:\/\/(localhost|127\.0\.0\.1):5000\/api\/?$/.test(configuredURL) ||
+  (import.meta.env.PROD && /^https:\/\/ming-led-server\.onrender\.com\/api\/?$/.test(configuredURL));
+const baseURL = import.meta.env.MODE === 'android' || proxy
   ? '/api'
   : configuredURL;
 

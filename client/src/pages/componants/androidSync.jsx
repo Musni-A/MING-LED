@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Smartphone } from "lucide-react";
 import { API, createAttendanceSyncCode } from "../../api/userAPI";
+import { androidAction, androidApp } from "../../mobile";
 
-export default function AndroidSync({ date }) {
+export default function AndroidSync({ date, onUploaded }) {
   const [grant, setGrant] = useState(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -15,9 +16,14 @@ export default function AndroidSync({ date }) {
     setCopied(false);
     try {
       const { data } = await createAttendanceSyncCode(date);
-      setGrant(data);
+      if (androidApp) {
+        const uploaded = await androidAction("sync", { code: data.code });
+        if (uploaded) onUploaded();
+      } else {
+        setGrant(data);
+      }
     } catch (err) {
-      setError(err.response?.data?.message || "Could not create a sync code. Try again.");
+      setError(err.response?.data?.message || err.message || "Could not start attendance sync. Try again.");
     } finally {
       setPending(false);
     }
@@ -38,13 +44,16 @@ export default function AndroidSync({ date }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 font-semibold text-[#122738]">
-            <Smartphone size={18} aria-hidden="true" /> Sync from Android
+            <Smartphone size={18} aria-hidden="true" /> {androidApp ? "Sync with K1000" : "Sync from Android"}
           </h2>
-          <p className="mt-1">Use the MING Attendance app on the same Wi-Fi as your K1000.</p>
+          <p className="mt-1">{androidApp
+            ? "Connect to the clock’s Wi-Fi, then review the punches for the selected date before uploading."
+            : "Use the MING Attendance app on the same Wi-Fi as your K1000."}</p>
         </div>
         <button type="button" disabled={!date || pending} onClick={createCode}
           className="min-h-11 rounded-xl bg-blue-700 px-4 font-semibold text-white disabled:opacity-50">
-          {pending ? "Creating…" : grant ? "Create new code" : "Create sync code"}
+          {androidApp ? (pending ? "Sync in progress…" : "Read from clock")
+            : pending ? "Creating…" : grant ? "Create new code" : "Create sync code"}
         </button>
       </div>
       {grant && (

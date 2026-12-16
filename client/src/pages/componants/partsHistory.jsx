@@ -413,6 +413,7 @@ export default function PartsHistoryViewer({ setPartsHistoryViewerOpen }) {
           <div>
             <button
               type="button"
+              data-mobile-back
               onClick={() => setPartsHistoryViewerOpen(false)}
               className="mb-2 inline-flex min-h-10 items-center gap-2 rounded-lg
                 text-sm font-semibold text-slate-600 hover:text-blue-800

@@ -24,6 +24,7 @@ import { preloadPage } from "./commonFun/pageModules";
 import { handleLogout } from "./commonFun/logout";
 import { loggedOut } from "../api/userAPI";
 import BrandLogo from "./brandLogo";
+import { installedApp } from "../mobile";
 
 const MENU = [
   {
@@ -59,6 +60,15 @@ const MENU = [
 ];
 
 const DESKTOP_QUERY = "(min-width: 64rem)";
+
+const mobileLinks = [
+  { path: "/dashboard", label: "Home", icon: LayoutDashboard },
+  { path: "/finishedGoods", label: "Goods", icon: PackageCheckIcon },
+  { path: "/inventory", label: "Parts", icon: Repeat2Icon },
+  { path: "/attendance", label: "Attendance", icon: UserCheck },
+  { path: "/reports", label: "Reports", icon: TrendingUp },
+  { path: "/profile", label: "Profile", icon: User },
+];
 
 const focusStyle =
   "focus-visible:outline focus-visible:outline-2 " +
@@ -332,6 +342,17 @@ export default function NavBar({ sidebarOpen, setSidebarOpen }) {
 
   return (
     <>
+      {installedApp && !desktop && (
+        <nav className="ming-mobile-tabs" aria-label="Quick navigation">
+          {mobileLinks.filter(({ path }) => canVisit(jobRole, path) &&
+            !(jobRole === "Admin" && path === "/reports")).map(({ path, label, icon: Icon }) => (
+            <NavLink key={path} to={path} onPointerDown={preloadPage}>
+              {createElement(Icon, { size: 20, "aria-hidden": true })}
+              <span>{label}</span>
+            </NavLink>
+          ))}
+        </nav>
+      )}
       {desktop && (
         <aside className="sticky top-0 h-[100dvh] w-64 shrink-0 self-start">
           {panel}

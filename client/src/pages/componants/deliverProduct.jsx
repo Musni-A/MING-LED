@@ -15,6 +15,7 @@ import toast, { Toaster } from "react-hot-toast";
 import { deleteMovement, restoreMovement } from "../../api/finishingGoodsHistory";
 import { fetchFinishingGoodsHistoryData } from "../commonFun/fetchData";
 import StockDialog from "./StockDialog";
+import { androidAction, androidApp } from "../../mobile";
 
 const PAGE_SIZE = 15;
 
@@ -331,6 +332,7 @@ export default function WideTableComponent({
     try {
       if (restore) {
         await restoreMovement(row.id);
+        setDeleted(false);
         if (lastDeleted?.id === row.id) setLastDeleted(null);
         toast.success("Movement restored and stock updated.");
       } else {
@@ -378,6 +380,13 @@ export default function WideTableComponent({
       .map((row) => row.map(csvCell).join(","))
       .join("\r\n");
 
+    const filename = `${movement}-history-${new Date().toISOString().slice(0, 10)}.csv`;
+    if (androidApp) {
+      androidAction("csv", { filename, csv })
+        .then((saved) => { if (saved) toast.success("CSV saved."); })
+        .catch((error) => toast.error(error.message));
+      return;
+    }
     const blob = new Blob(["\uFEFF", csv], {
       type: "text/csv;charset=utf-8;",
     });
@@ -385,7 +394,7 @@ export default function WideTableComponent({
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${movement}-history-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = filename;
 
     document.body.appendChild(link);
     link.click();
@@ -406,6 +415,7 @@ export default function WideTableComponent({
           <div>
             <button
               type="button"
+              data-mobile-back
               onClick={() => setShowDeliveryHistory("hidden")}
               className="mb-2 inline-flex min-h-9 items-center gap-1.5 rounded-md text-sm font-medium text-slate-600 hover:text-blue-800 focus-visible:outline-blue-600"
             >

@@ -17,6 +17,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -41,10 +42,16 @@ public final class MainActivity extends Activity {
     private List<String[]> pending;
     private URL endpoint;
     private String token;
+    private String pairedCode, pairedServer;
     private volatile boolean closed;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        // Only a same-app activity started for a result can supply a grant.
+        if (getPackageName().equals(getCallingPackage())) {
+            pairedCode = getIntent().getStringExtra("syncCode");
+            pairedServer = getIntent().getStringExtra("server");
+        }
         settings = getSharedPreferences("connection", MODE_PRIVATE);
         scroll = new ScrollView(this);
         scroll.setBackgroundColor(Color.rgb(243, 247, 252));
@@ -59,7 +66,16 @@ public final class MainActivity extends Activity {
         scroll.addView(page);
         text(page, "MING LED    /    K1000", 13, blue, true, 0);
         text(page, "Attendance sync", 28, navy, true, 6);
-        text(page, "Connect to the clock’s Wi-Fi. Create a one-time code for the date you want on the Attendance page.", 15, muted, false, 6);
+        if (pairedCode != null) {
+            try {
+                text(page, "Read punches for " + SyncApi.date(pairedCode) + " on the clock’s Wi-Fi.", 15, muted, false, 6);
+            } catch (IOException e) {
+                finish();
+                return;
+            }
+        } else {
+            text(page, "Connect to the clock’s Wi-Fi. Create a one-time code for the date you want on the Attendance page.", 15, muted, false, 6);
+        }
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(2), dp(16), dp(18));
@@ -76,13 +92,18 @@ public final class MainActivity extends Activity {
         commKey.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         commKey.setImeOptions(commKey.getImeOptions() | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         text(card, "Used only to connect to the clock. Cleared after each read attempt.", 13, muted, false, 5);
-        server = field(card, "Server API", "https://your-server.example/api",
-            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        server.setText(settings.getString("server", ""));
-        code = field(card, "One-time sync code", "Paste code from Attendance",
-            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        code.setSaveEnabled(false);
-        code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        if (pairedCode == null) {
+            server = field(card, "Server API", "https://your-server.example/api",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+            server.setText(settings.getString("server", ""));
+            code = field(card, "One-time sync code", "Paste code from Attendance",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            code.setSaveEnabled(false);
+            code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        } else {
+            text(card, "Upload destination", 14, navy, true, 16);
+            text(card, pairedServer, 14, muted, false, 5);
+        }
         status = text(card, "Only employee IDs and punch times for the selected day are uploaded.", 14, muted, false, 16);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         action = button(card, "Read punches", blue);
@@ -101,8 +122,8 @@ public final class MainActivity extends Activity {
             address = SyncApi.privateAddress(value(ip));
             tcpPort = Integer.parseInt(value(port));
             if (tcpPort < 1 || tcpPort > 65535) throw new NumberFormatException();
-            endpoint = SyncApi.endpoint(value(server));
-            token = SyncApi.code(value(code));
+            endpoint = SyncApi.endpoint(pairedCode == null ? value(server) : pairedServer);
+            token = pairedCode == null ? SyncApi.code(value(code)) : pairedCode;
             date = SyncApi.date(token);
         } catch (NumberFormatException e) {
             reset("Enter a valid TCP port.", true);
@@ -111,8 +132,9 @@ public final class MainActivity extends Activity {
             reset(e.getMessage(), true);
             return;
         }
-        settings.edit().putString("ip", value(ip)).putString("port", value(port))
-            .putString("server", value(server)).apply();
+        SharedPreferences.Editor editor = settings.edit().putString("ip", value(ip)).putString("port", value(port));
+        if (pairedCode == null) editor.putString("server", value(server));
+        editor.apply();
         final char[] key = new char[commKey.length()];
         commKey.getText().getChars(0, key.length, key, 0);
         commKey.getText().clear();
@@ -167,6 +189,12 @@ public final class MainActivity extends Activity {
                 String message = SyncApi.upload(target, syncCode, events);
                 runOnUiThread(() -> {
                     if (closed) return;
+                    if (pairedCode != null) {
+                        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+                        setResult(RESULT_OK);
+                        finish();
+                        return;
+                    }
                     code.setText("");
                     reset(message, false);
                 });
@@ -179,7 +207,7 @@ public final class MainActivity extends Activity {
     }
 
     private void busy(String message) {
-        for (View field : new View[]{ip, port, commKey, server, code, action}) field.setEnabled(false);
+        for (View field : new View[]{ip, port, commKey, server, code, action}) if (field != null) field.setEnabled(false);
         cancel.setVisibility(View.GONE);
         action.setText("Please wait…");
         show(message, false);
@@ -189,7 +217,7 @@ public final class MainActivity extends Activity {
         if (closed) return;
         pending = null;
         token = null;
-        for (View field : new View[]{ip, port, commKey, server, code, action}) field.setEnabled(true);
+        for (View field : new View[]{ip, port, commKey, server, code, action}) if (field != null) field.setEnabled(true);
         action.setText("Read punches");
         cancel.setVisibility(View.GONE);
         show(message, error);

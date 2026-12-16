@@ -173,7 +173,7 @@ export default function Attendance() {
               </div>
             </header>
 
-            <AndroidSync key={date} date={date} />
+            <AndroidSync key={date} date={date} onUploaded={() => setReloadKey((key) => key + 1)} />
 
             {attendance && !loading && (
               <p role="status" className="text-sm text-slate-600">

@@ -5,6 +5,7 @@ import toast, { Toaster } from "react-hot-toast";
 import { LoaderIcon } from "lucide-react";
 import { homeForRole, saveAccount } from "./commonFun/account";
 import BrandLogo from "./brandLogo";
+import { installedApp } from "../mobile";
 
 function LoginPage() {
   const navigate = useNavigate();
@@ -29,7 +30,7 @@ function LoginPage() {
       toast.error(
         err.response?.data?.message ||
         err.response?.data?.Message ||
-        "Login failed. Please try again."
+        (err.response ? "Login failed. Please try again." : "Could not reach the MING LED server. Check your connection and try again.")
       );
     } finally {
       setLogin(false);
@@ -74,7 +75,7 @@ function LoginPage() {
                     onChange={handleChange}
                     type="text"
                     autoComplete="username"
-                    placeholder="Enter your username or verified email"
+                    placeholder="Username or email"
                     className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none placeholder:text-slate-400 transition-colors focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
                   />
                 </div>
@@ -111,6 +112,12 @@ function LoginPage() {
             <p className="text-center text-slate-600 text-sm mt-2">
               Secure access for MING team members
             </p>
+            {!installedApp && /iPhone|iPad|iPod/.test(navigator.userAgent) && (
+              <details className="rounded-xl bg-blue-50 p-3 text-sm leading-6 text-slate-700">
+                <summary className="cursor-pointer font-semibold text-blue-800">Install MING LED on this device</summary>
+                <p className="mt-2">In Safari, tap Share and choose Add to Home Screen. Enable Open as Web App if shown, then tap Add.</p>
+              </details>
+            )}
 
           </div>
         </div>

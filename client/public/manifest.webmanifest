@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "name": "MING LED Systems",
+  "short_name": "MING LED",
+  "description": "Manage MING LED inventory, finished goods, employees and attendance.",
+  "display": "standalone",
+  "theme_color": "#122738",
+  "background_color": "#f4f8fc",
+  "icons": [
+    { "src": "/ming-192.png", "type": "image/png", "sizes": "192x192", "purpose": "any" },
+    { "src": "/ming-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any" },
+    { "src": "/ming-512.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable" }
+  ]
+}
