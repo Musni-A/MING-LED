@@ -23,14 +23,20 @@ function LoginPage() {
 
     try {
       const response = await getUser(form);
-      const user = response.data.sendUser;
+      const user = response.data?.sendUser;
+      if (!user?._id || !user.jobRole) {
+        toast.error("The login service returned an unexpected response. Check the API address.");
+        return;
+      }
       saveAccount(user);
       navigate(homeForRole(user.jobRole), { replace: true });
     } catch (err) {
       toast.error(
         err.response?.data?.message ||
         err.response?.data?.Message ||
-        (err.response ? "Login failed. Please try again." : "Could not reach the MING LED server. Check your connection and try again.")
+        (err.request && !err.response
+          ? "Could not reach the MING LED server. Check your connection and try again."
+          : "Could not complete sign-in. Please try again.")
       );
     } finally {
       setLogin(false);

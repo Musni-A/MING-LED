@@ -1,13 +1,7 @@
 import axios from 'axios';
+import { apiBaseURL } from './apiBase';
 
-const configuredURL = import.meta.env.VITE_API_URL || '/api';
-// The APK serves its UI at the API origin. The installed web app uses the
-// hosting provider's same-origin /api rewrite so session cookies stay first-party.
-const proxy = /^https?:\/\/(localhost|127\.0\.0\.1):5000\/api\/?$/.test(configuredURL) ||
-  (import.meta.env.PROD && /^https:\/\/ming-led-server\.onrender\.com\/api\/?$/.test(configuredURL));
-const baseURL = import.meta.env.MODE === 'android' || proxy
-  ? '/api'
-  : configuredURL;
+const baseURL = apiBaseURL(window.location.hostname, import.meta.env.VITE_API_URL, import.meta.env.MODE === 'android');
 
 export const API = axios.create({ baseURL, withCredentials: true });
 

@@ -21,15 +21,20 @@ server and refreshes attendance on success. Back cancels the preview.
 
 ## Installable web app for iPhone
 
-Deploy the contents of `android/build/MING-LED-web.zip` to an HTTPS site with
-the routing rules in `vercel.json` or `netlify.toml`. The ZIP contains the
-website and deployment settings. It has no server secrets. Keep the API
-forwarding rule before the fallback to `index.html`. For a different static host,
-forward `/api/*` to `https://ming-led-server.onrender.com/api/*`, preserving request bodies
-and session cookies. Use the public website origin for the server's `CLIENT_URL`
-so password reset emails open the right site.
+Deploy the contents of `android/build/MING-LED-web.zip` to an HTTPS site.
+Use the public website origin for the server's `CLIENT_URL` so password reset
+emails open the right site.
 
-After deployment, requesting `/api/me` without a session should yield a JSON
+- On `https://ming-led.onrender.com`, the client calls
+  `https://ming-led-server.onrender.com/api` directly. The static site's
+  fallback serves the app's HTML for local `/api` requests.
+- On Vercel or Netlify, keep the `/api/*` forwarding rule in `vercel.json` or
+  `netlify.toml` before the fallback to `index.html`. On other hosts using the
+  ZIP, forward `/api/*` to `https://ming-led-server.onrender.com/api/*`,
+  preserving request bodies and session cookies.
+
+After deployment, request `/api/me` on the backend for Render or on the website
+for a proxied deployment. Without a session, expect a JSON response with status
 401. Opening `/inventory` directly should load the application. In iPhone Safari,
 open the deployed site, tap **Share**, choose **Add to Home Screen**, enable
 **Open as Web App** if shown and tap **Add**.

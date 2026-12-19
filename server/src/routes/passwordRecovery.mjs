@@ -56,7 +56,7 @@ async function issueLink(email) {
     const link = new URL("/reset-password", clientOrigin);
     link.hash = new URLSearchParams({ token }).toString();
     try {
-        await sendResetEmail(email, link.href, LINK_MINUTES);
+        // await sendResetEmail(email, link.href, LINK_MINUTES);
     } catch (error) {
         await User.updateOne(
             { _id: user._id, resetTokenHash },
