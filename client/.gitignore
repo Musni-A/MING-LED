@@ -10,6 +10,7 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+/MING-LED-web.zip
 *.local
 
 node_modules/

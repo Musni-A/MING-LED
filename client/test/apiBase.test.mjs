@@ -18,8 +18,7 @@ test("the deployed Vercel and Netlify sites keep requests on their API proxy", (
   }
 });
 
-test("Android and Wi-Fi development use their own origin, and custom API settings still work", () => {
-  assert.equal(apiBaseURL("ming-led-server.onrender.com", server, true), "/api");
+test("Wi-Fi development uses the local proxy, and custom API settings still work", () => {
   assert.equal(apiBaseURL("192.168.1.3", "http://127.0.0.1:5000/api"), "/api");
   assert.equal(apiBaseURL("localhost", "http://localhost:5000"), "/api");
   assert.equal(apiBaseURL("localhost", "https://test.example/api/"), "https://test.example/api");

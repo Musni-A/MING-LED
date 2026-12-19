@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { Smartphone } from "lucide-react";
 import { API, createAttendanceSyncCode } from "../../api/userAPI";
-import { androidAction, androidApp } from "../../mobile";
 
-export default function AndroidSync({ date, onUploaded }) {
+export default function AndroidSync({ date }) {
   const [grant, setGrant] = useState(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -16,14 +15,9 @@ export default function AndroidSync({ date, onUploaded }) {
     setCopied(false);
     try {
       const { data } = await createAttendanceSyncCode(date);
-      if (androidApp) {
-        const uploaded = await androidAction("sync", { code: data.code });
-        if (uploaded) onUploaded();
-      } else {
-        setGrant(data);
-      }
+      setGrant(data);
     } catch (err) {
-      setError(err.response?.data?.message || err.message || "Could not start attendance sync. Try again.");
+      setError(err.response?.data?.message || "Could not create a sync code. Try again.");
     } finally {
       setPending(false);
     }
@@ -44,21 +38,18 @@ export default function AndroidSync({ date, onUploaded }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 font-semibold text-[#122738]">
-            <Smartphone size={18} aria-hidden="true" /> {androidApp ? "Sync with K1000" : "Sync from Android"}
+            <Smartphone size={18} aria-hidden="true" /> Sync from Android
           </h2>
-          <p className="mt-1">{androidApp
-            ? "Connect to the clock’s Wi-Fi, then review the punches for the selected date before uploading."
-            : "Use the MING Attendance app on the same Wi-Fi as your K1000."}</p>
+          <p className="mt-1">Use the MING Attendance app on the same Wi-Fi as your K1000.</p>
         </div>
         <button type="button" disabled={!date || pending} onClick={createCode}
           className="min-h-11 rounded-xl bg-blue-700 px-4 font-semibold text-white disabled:opacity-50">
-          {androidApp ? (pending ? "Sync in progress…" : "Read from clock")
-            : pending ? "Creating…" : grant ? "Create new code" : "Create sync code"}
+          {pending ? "Creating…" : grant ? "Create new code" : "Create sync code"}
         </button>
       </div>
       {grant && (
         <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
-          <p>Enter this code in the Android app for <strong>{grant.date}</strong>. Keep it private.
+          <p>Enter this code in MING Attendance for <strong>{grant.date}</strong>. Keep it private.
             It works once and expires at {new Date(grant.expiresAt).toLocaleTimeString()}.</p>
           <div className="flex flex-wrap items-center gap-3">
             <code className="select-all break-all rounded-lg bg-slate-100 p-2 font-semibold tracking-wide">{grant.code}</code>

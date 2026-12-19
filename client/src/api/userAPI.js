@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { apiBaseURL } from './apiBase';
 
-const baseURL = apiBaseURL(window.location.hostname, import.meta.env.VITE_API_URL, import.meta.env.MODE === 'android');
+const baseURL = apiBaseURL(window.location.hostname, import.meta.env.VITE_API_URL);
 
 export const API = axios.create({ baseURL, withCredentials: true });
 

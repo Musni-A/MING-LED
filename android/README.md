@@ -1,64 +1,4 @@
-# MING LED mobile apps
-
-## Full app for Android
-
-Install `android/build/MING-LED.apk` on Android 8 or later with an up-to-date
-Android System WebView. It has its own package, `lk.mingled.mobile`, so it can
-coexist with the original MING Attendance utility. Sign in with the same account
-you use on the website. Each installation has its own server session.
-
-The APK contains a build of the React client and connects directly to
-`https://ming-led-server.onrender.com/api`. Menu items and bottom tabs follow
-the signed-in role. The Android file picker handles profile photos, and Save As
-handles finished goods CSV exports. The app needs an internet connection to
-sign in and read or change business data.
-
-To import K1000 punches, sign in as an admin, open **Attendance**, select the
-date and tap **Read from clock**. Connect to the clock's Wi-Fi, enter the clock
-IP, TCP port and, if configured, its Comm Key. Tap **Read punches**, review the
-date and destination, then tap **Upload**. The app gets a one-time code from the
-server and refreshes attendance on success. Back cancels the preview.
-
-## Installable web app for iPhone
-
-Deploy the contents of `android/build/MING-LED-web.zip` to an HTTPS site.
-Use the public website origin for the server's `CLIENT_URL` so password reset
-emails open the right site.
-
-- On `https://ming-led.onrender.com`, the client calls
-  `https://ming-led-server.onrender.com/api` directly. The static site's
-  fallback serves the app's HTML for local `/api` requests.
-- On Vercel or Netlify, keep the `/api/*` forwarding rule in `vercel.json` or
-  `netlify.toml` before the fallback to `index.html`. On other hosts using the
-  ZIP, forward `/api/*` to `https://ming-led-server.onrender.com/api/*`,
-  preserving request bodies and session cookies.
-
-After deployment, request `/api/me` on the backend for Render or on the website
-for a proxied deployment. Without a session, expect a JSON response with status
-401. Opening `/inventory` directly should load the application. In iPhone Safari,
-open the deployed site, tap **Share**, choose **Add to Home Screen**, enable
-**Open as Web App** if shown and tap **Add**.
-[Apple's installation guide](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios)
-shows the steps. The service worker provides a reconnect page. It does not store
-business data for offline use. iPhone users can view attendance and generate a
-code for the Android reader. Direct clock access requires Android.
-
-## Build both packages
-
-Install the client dependencies with `npm ci` in `client`. With the JDK and
-Android SDK configured as described below, run this from the project root.
-
-```sh
-node android/build.mjs --mobile
-```
-
-The build verifies the APK signature, checks that each React asset is packaged
-at a path Android can load, and checks API and native action routing. The APK
-uses a local debug key for testing. Use a managed release key for distribution.
-Rebuild and reinstall the APK to pick up new web screens. The iPhone build
-updates when the new website is deployed and reopened.
-
-## Standalone MING Attendance for Android
+# MING Attendance for Android
 
 Use `android/build/MING-Attendance.apk` for local testing on Android 8 or later.
 This is a manually started sync for one date at a time. The phone needs Wi-Fi
@@ -106,7 +46,7 @@ The server combines the new punches with existing ones. A day imported from
 Android uses the saved records on subsequent refreshes. Employees without a
 linked device ID cannot be counted as absent from phone data alone.
 
-## Rebuild the standalone reader
+## Rebuild
 
 With Node.js, a JDK, Android SDK Platform 36 and Build Tools 36.0.0 installed,
 set `JAVA_HOME` and `ANDROID_HOME` and run `node android/build.mjs` from the

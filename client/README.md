@@ -1,3 +1,31 @@
+# MING LED website and iPhone web app
+
+Run `npm ci` and `npm run build` from `client`. Deploy `dist` over HTTPS.
+To package the site and its hosting rules in one ZIP, run the following
+command from `client` with the JDK's `jar` tool on your path.
+
+```sh
+jar cMf MING-LED-web.zip -C dist . vercel.json netlify.toml
+```
+
+- On `ming-led.onrender.com`, the website calls
+  `https://ming-led-server.onrender.com/api` directly.
+- On Vercel or Netlify, keep the `/api/*` forwarding rule in `vercel.json` or
+  `netlify.toml` before the fallback to `index.html`. On other hosts using
+  the same routing, forward `/api/*` to
+  `https://ming-led-server.onrender.com/api/*` with request bodies and cookies.
+
+Set the server's `CLIENT_URL` to the website origin for password reset links.
+After deployment, check that `/api/me` on the backend or proxy returns
+JSON with status 401 when signed out. Opening `/inventory` directly should
+load the application.
+
+In iPhone Safari, open the deployed site, tap **Share**, choose **Add to
+Home Screen**, enable **Open as Web App** if shown and tap **Add**.
+The service worker provides a reconnect page and does not store business
+data for offline use. To import clock records, create a sync code on the
+Attendance page and use [MING Attendance for Android](../android/README.md).
+
 # React + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
