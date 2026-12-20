@@ -283,13 +283,13 @@ export default function Dashboard() {
               />
               <SummaryCard
                 label="Present today"
-                value={attendance === undefined ? "…" : attendance?.totals?.present ?? "—"}
+                value={attendance === undefined ? "…" : attendance?.ready ? attendance.totals.present : "—"}
                 detail={
                   errors.attendance
                     ? `Could not load attendance: ${errors.attendance}`
-                    : attendance?.totals
-                    ? `${attendance.source === "android" ? "Android · " : attendance.source === "saved" ? "Saved · " : ""}${attendance.totals.onBreak} on break · ${attendance.totals.noAttendance} not checked in`
-                    : "Today's attendance from the time clock"
+                    : attendance?.ready
+                    ? `Saved · ${attendance.totals.onBreak} on break · ${attendance.totals.noAttendance} not checked in`
+                    : "Open Attendance to sync the K1000"
                 }
                 icon={CalendarCheck}
                 tone="bg-emerald-50 text-emerald-700"

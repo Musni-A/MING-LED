@@ -10,7 +10,8 @@ export const resetPassword = (token, newPassword) => API.post('/auth/reset-passw
 export const createUser = (data) => API.post('/register', data);
 export const getUser = (data) => API.post('/login', data);
 export const getAllUsers = (signal) => API.get('/users', { signal })
-export const createAttendanceSyncCode = (date) => API.post('/attendance/android-code', { date })
+export const syncAttendance = (signal) => API.post('/attendance/sync', {}, { signal, timeout: 60000 })
+export const attendanceSyncStatus = (signal) => API.get('/attendance/sync', { signal, timeout: 30000 })
 export const getAttendance = (date, signal) => API.get('/attendance', { params: { date }, signal })
 export const deactivateUser = (id) => API.delete(`/users/${id}`)
 export const findUser = (id) => API.get(`/users/${id}`)

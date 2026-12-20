@@ -1,21 +1,16 @@
 import { useEffect, useState } from "react";
-import { CalendarDays, Clock3, RefreshCw, Users } from "lucide-react";
+import { CalendarDays, Clock3, Database, RefreshCw, Users } from "lucide-react";
 
-import { getAttendance } from "../api/userAPI";
-import AndroidSync from "./componants/androidSync";
+import { attendanceSyncStatus, getAttendance, syncAttendance } from "../api/userAPI";
+import { todayInSriLanka } from "./commonFun/todayInSriLanka";
 import NavBar from "./navBar";
 import TopBar from "./topBar";
 
-function getToday() {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
-  return `${values.year}-${values.month}-${values.day}`;
-}
+const steps = {
+  waiting: "Waiting for the office PC…",
+  reading: "Reading all dates from the K1000…",
+  saving: "Saving attendance records…",
+};
 
 const STATUSES = {
   Working: "bg-emerald-50 text-emerald-800",
@@ -67,10 +62,10 @@ function EmployeeLabel({ row }) {
 
 function SummaryCard({ label, value, icon, tone }) {
   return (
-    <article className="rounded-2xl border border-slate-200 bg-white p-4">
-      <div className="flex items-center justify-between gap-3">
+    <article className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4">
+      <div className="flex items-center justify-between gap-1 sm:gap-3">
         <p className="text-sm font-medium text-slate-600">{label}</p>
-        <span className={`grid h-10 w-10 place-items-center rounded-xl ${tone}`}>
+        <span className={`grid size-8 shrink-0 place-items-center rounded-xl sm:size-10 ${tone}`}>
           {icon}
         </span>
       </div>
@@ -83,24 +78,53 @@ function SummaryCard({ label, value, icon, tone }) {
 
 export default function Attendance() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [date, setDate] = useState(getToday);
+  const [date, setDate] = useState(todayInSriLanka);
+  const [sync, setSync] = useState({ state: "waiting" });
+  const [attempt, setAttempt] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
   const [attendance, setAttendance] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  // Start once on entry or explicit refresh. Browsing dates reads the database
+  // without asking the clock to transfer its entire history again.
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer;
+    async function check(start) {
+      try {
+        const { data } = await (start ? syncAttendance(signal) : attendanceSyncStatus(signal));
+        if (signal.aborted) return;
+        if (!data?.state) throw new Error();
+        setSync(data);
+        if (steps[data.state]) timer = setTimeout(() => check(false), 2000);
+        else if (data.state === "complete") setReloadKey(key => key + 1);
+      } catch (err) {
+        if (!signal.aborted) setSync({ state: "failed", message: err.response?.data?.message ||
+          "Could not sync with the attendance server. Check the connection and refresh." });
+      }
+    }
+    check(true);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [attempt]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
 
     async function loadAttendance() {
       setLoading(true);
       setError("");
 
       try {
-        const response = await getAttendance(date);
-        if (active) setAttendance(response.data);
+        const response = await getAttendance(date, signal);
+        if (!signal.aborted) setAttendance(response.data);
       } catch (requestError) {
-        if (active) {
+        if (!signal.aborted) {
           setAttendance(null);
           setError(
             requestError?.response?.data?.message ||
@@ -109,18 +133,19 @@ export default function Attendance() {
           );
         }
       } finally {
-        if (active) setLoading(false);
+        if (!signal.aborted) setLoading(false);
       }
     }
 
     loadAttendance();
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, [date, reloadKey]);
 
-  const rows = attendance?.rows ?? [];
-  const totals = attendance?.totals;
+  const syncing = !!steps[sync.state];
+  const selected = attendance?.date === date && attendance.ready;
+  const rows = selected ? attendance.rows : [];
+  const totals = selected ? attendance.totals : null;
+  const dates = attendance?.availableDates ?? [];
 
   return (
     <div className="relative flex h-dvh min-h-0 overflow-hidden bg-[#f4f8fc] font-sans">
@@ -152,37 +177,60 @@ export default function Attendance() {
                     <input
                       type="date"
                       value={date}
-                      onChange={(event) => setDate(event.target.value || getToday())}
+                      onChange={(event) => setDate(event.target.value || todayInSriLanka())}
                       className="min-h-11 rounded-xl border border-slate-300 bg-white pl-10 pr-3 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
                     />
                   </span>
                 </label>
                 <button
                   type="button"
-                  onClick={() => setReloadKey((key) => key + 1)}
-                  disabled={loading}
+                  onClick={() => {
+                    setSync({ state: "waiting" });
+                    setAttempt(key => key + 1);
+                    setReloadKey(key => key + 1);
+                  }}
+                  disabled={syncing}
                   className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#122738] to-[#2563eb] px-4 text-sm font-semibold text-white hover:from-[#183a4d] hover:to-[#1d4ed8] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <RefreshCw
                     size={16}
                     aria-hidden="true"
-                    className={loading ? "animate-spin" : ""}
+                    className={syncing ? "animate-spin" : ""}
                   />
                   Refresh
                 </button>
               </div>
             </header>
 
-            <AndroidSync key={date} date={date} />
-
-            {attendance && !loading && (
-              <p role="status" className="text-sm text-slate-600">
-                {attendance.source === "android" ? "Synced from Android" :
-                  attendance.source === "saved" ? "Showing saved records. The live clock is unavailable" :
-                  "Read from the clock"}
-                {attendance.syncedAt && ` · ${new Date(attendance.syncedAt).toLocaleString()}`}
-              </p>
-            )}
+            <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 text-sm">
+              <div className="flex w-full items-start gap-3 sm:min-w-72 sm:flex-1">
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-700">
+                  <Database size={19} aria-hidden="true" />
+                </span>
+                <div role="status">
+                  <p className={`font-semibold ${sync.state === "failed" ? "text-amber-800" : "text-slate-900"}`}>
+                    {steps[sync.state] || (sync.state === "complete"
+                      ? `K1000 synced · ${sync.punchCount.toLocaleString()} ${sync.punchCount === 1 ? "punch" : "punches"} across ${sync.dateCount} ${sync.dateCount === 1 ? "date" : "dates"}`
+                      : sync.message || "Clock sync unavailable")}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {attendance?.syncedAt
+                      ? `Saved records · Last updated ${new Date(attendance.syncedAt).toLocaleString()}`
+                      : "Opening Attendance imports all dates from the clock."}
+                  </p>
+                </div>
+              </div>
+              {dates.length > 0 && (
+                <label className="flex w-full flex-wrap items-center justify-between gap-2 text-slate-700 sm:w-auto">
+                  Dates with punches
+                  <select value={dates.includes(date) ? date : ""} onChange={event => setDate(event.target.value)}
+                    className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm">
+                    <option value="" disabled>Choose date ({dates.length})</option>
+                    {dates.map(day => <option key={day} value={day}>{day}</option>)}
+                  </select>
+                </label>
+              )}
+            </section>
 
             {error && (
               <div
@@ -195,7 +243,7 @@ export default function Attendance() {
 
             <section
               aria-label="Attendance summary"
-              className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+              className="grid grid-cols-2 gap-3 xl:grid-cols-4"
             >
               <SummaryCard
                 label="Present"
@@ -223,7 +271,7 @@ export default function Attendance() {
               />
             </section>
 
-            {attendance && (
+            {totals && (
               <p className="text-xs text-slate-500">
                 {totals.deviceUsers} employee and device records · {totals.unmatched} not linked to
                 an employee · Times use {attendance.timeZone}.
@@ -247,7 +295,7 @@ export default function Attendance() {
                 <div className="p-10 text-center">
                   <Users className="mx-auto mb-3 text-slate-400" size={26} aria-hidden="true" />
                   <p className="font-semibold text-[#122738]">
-                    No users are registered on the ZKTeco device
+                    {syncing ? "Loading attendance from the clock…" : "No saved attendance for this date"}
                   </p>
                 </div>
               ) : (

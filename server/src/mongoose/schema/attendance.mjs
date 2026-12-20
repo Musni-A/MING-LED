@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 const attendanceSchema = new mongoose.Schema({
     source: {
         type: String,
-        enum: ["device", "android"],
+        enum: ["device"],
         default: "device",
     },
     date: {
@@ -77,12 +77,19 @@ attendanceSchema.index({ date: 1, deviceUserId: 1 }, { unique: true });
 
 export const Attendance = mongoose.model("Attendance", attendanceSchema);
 
-const syncCodeSchema = new mongoose.Schema({
+const clockSyncSchema = new mongoose.Schema({
     _id: String,
-    date: { type: String, required: true },
-    admin: { type: mongoose.Schema.Types.ObjectId, required: true },
-    authVersion: { type: Number, required: true },
-    expiresAt: { type: Date, required: true, expires: 0 },
+    request: String,
+    state: { type: String, enum: ["waiting", "reading", "saving", "complete", "failed"] },
+    deadline: Date,
+    message: String,
+    completed: Date,
+    dateCount: Number,
+    punchCount: Number,
+    roster: {
+        type: [new mongoose.Schema({ userId: String, name: String }, { _id: false })],
+        select: false, default: undefined,
+    },
 });
 
-export const AttendanceSyncCode = mongoose.model("AttendanceSyncCode", syncCodeSchema);
+export const ClockSync = mongoose.model("ClockSync", clockSyncSchema);

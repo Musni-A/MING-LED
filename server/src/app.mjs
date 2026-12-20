@@ -11,7 +11,7 @@ import lightTypeRouter from './routes/lightType.mjs';
 import lightWattsRouter from './routes/light.mjs';
 import finishingGoodsHistoryRouter from './routes/finishingGoodsHistory.mjs';
 import PartsHistoryRouter from './routes/PartsHistory.mjs';
-import attendanceRouter from './routes/attendance.mjs';
+import attendanceRouter, { readerRouter } from './routes/attendance.mjs';
 
 export function createApp() {
     const app = express();
@@ -19,7 +19,8 @@ export function createApp() {
     app.set('trust proxy', 1);
 
     app.use(cors({ origin: allowedOrigins, credentials: true }));
-    app.use('/api/attendance/android-sync', express.json({ limit: '1mb' }));
+    // Authenticate the office PC before parsing a compressed full-clock upload.
+    app.use('/api/attendance/reader', readerRouter);
     app.use(express.json());
     app.use(compression());
 

@@ -23,8 +23,9 @@ load the application.
 In iPhone Safari, open the deployed site, tap **Share**, choose **Add to
 Home Screen**, enable **Open as Web App** if shown and tap **Add**.
 The service worker provides a reconnect page and does not store business
-data for offline use. To import clock records, create a sync code on the
-Attendance page and use [MING Attendance for Android](../android/README.md).
+data for offline use. Opening Attendance as an admin starts a full K1000
+import through the [office reader](../server/clock/README.md). Use the date
+list to view saved punches without starting another import.
 
 # React + Vite
 

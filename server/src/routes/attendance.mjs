@@ -1,248 +1,134 @@
-import { createHash, randomBytes } from "node:crypto";
-import { rateLimit } from "express-rate-limit";
-import { Router } from "express";
-import ZKTeco from "zkteco";
 
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import express, { Router } from "express";
+import { rateLimit } from "express-rate-limit";
 import { isAuthenticated, requireRoles } from "../middleware/auth.mjs";
-import { Attendance, AttendanceSyncCode } from "../mongoose/schema/attendance.mjs";
-import { User } from "../mongoose/schema/users.mjs";
-import {
-    attendanceSummary,
-    buildAttendanceRows,
-    mergePhonePunches,
-    getDateInTimeZone,
-    isValidAttendanceDate,
-} from "../util/attendance.mjs";
+import { Attendance, ClockSync } from "../mongoose/schema/attendance.mjs";
+import { attendanceSummary, getDateInTimeZone, isValidAttendanceDate } from "../util/attendance.mjs";
+import { clockZone, parseHistory, rowsForDate, saveHistory } from "../util/clockHistory.mjs";
 
 const router = Router();
-
-let deviceClient;
-let deviceConnection;
-
-function deviceSettings() {
-    const deviceIp = process.env.ZKTECO_DEVICE_IP?.trim();
-    const devicePort = Number(process.env.ZKTECO_DEVICE_PORT || 4370);
-
-
-    if (!deviceIp) {
-        const error = new Error("ZKTeco device IP is not configured.");
-        error.statusCode = 503;
-        throw error;
-    }
-    if (!Number.isInteger(devicePort) || devicePort < 1 || devicePort > 65535) {
-        const error = new Error("ZKTeco device port configuration is invalid.");
-        error.statusCode = 503;
-        throw error;
-    }
-
-    return { deviceIp, devicePort };
-}
-
-async function getConnectedDevice(deviceIp, devicePort) {
-    if (deviceClient) return deviceClient;
-    if (deviceConnection) return deviceConnection;
-
-    deviceConnection = (async () => {
-        const client = new ZKTeco([{ deviceIp, devicePort: String(devicePort) }]);
-        await client.connectAll();
-        const connectedIps = await client.getAllConnectedIps();
-
-        if (!connectedIps.includes(deviceIp)) {
-            throw new Error("The ZKTeco device could not be reached.");
-        }
-
-        deviceClient = client;
-        return client;
-    })();
-
-    try {
-        return await deviceConnection;
-    } catch (error) {
-        deviceConnection = null;
-        throw error;
-    }
-}
-
+export const readerRouter = Router();
 const admin = [isAuthenticated, requireRoles("Admin")];
-const getTimeZone = () => process.env.ATTENDANCE_TIME_ZONE?.trim() || "Asia/Kolkata";
-const codeHash = (code) => createHash("sha256").update(code).digest("hex");
-const invalidDate = { message: "Choose a valid attendance date in YYYY-MM-DD format." };
-const invalidCode = { message: "The sync code is invalid, used or expired. Create a new code in Attendance." };
-const limit = rateLimit({
-    windowMs: 10 * 60_000,
-    limit: 30,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: { message: "Too many sync requests. Try again in 10 minutes." },
+const clock = { _id: "k1000" };
+const active = ["waiting", "reading", "saving"];
+const secret = () => process.env.ATTENDANCE_READER_TOKEN?.trim() || "";
+const configured = () => secret().length >= 32;
+const errors = {
+    key: "The clock requires a valid Comm Key. Check ZKTECO_COMM_KEY on the office PC.",
+    connection: "The office PC can't reach the clock. Check its Wi-Fi, clock IP and TCP port.",
+    data: "The K1000 returned incomplete or unsupported records. Try refreshing.",
+    save: "The import couldn't finish. Refresh to retry. Previously saved punches are preserved.",
+};
+
+function noCache(_req, res, next) {
+    res.set("Cache-Control", "no-store");
+    next();
+}
+router.use("/attendance", noCache);
+readerRouter.use(noCache);
+
+function progress(sync) {
+    const timedOut = sync && active.includes(sync.state) && sync.deadline <= new Date();
+    const state = timedOut ? "failed" : sync?.state ?? "idle";
+    const message = timedOut
+        ? sync.state === "waiting" ? "The office reader didn't respond. Start it on the K1000 network and refresh."
+            : "Clock sync timed out. Check the office PC and refresh."
+        : sync?.message;
+    return { state, message, completed: sync?.completed, punchCount: sync?.punchCount, dateCount: sync?.dateCount };
+}
+
+// Opening Attendance starts one import, shared by concurrent admin tabs.
+// The PC only makes outbound requests and has no admin session.
+router.post("/attendance/sync", admin, rateLimit({ windowMs: 60_000, limit: 30 }), async (req, res) => {
+    if (!req.is("application/json")) return res.sendStatus(415);
+    if (!configured()) return res.status(503).json({ message: "Configure ATTENDANCE_READER_TOKEN on the server and office PC." });
+    let sync;
+    try {
+        sync = await ClockSync.findOneAndUpdate({
+            ...clock, $or: [{ state: { $nin: active } }, { deadline: { $lte: new Date() } }],
+        }, {
+            $set: { state: "waiting", request: randomUUID(), deadline: new Date(Date.now() + 25_000) },
+            $unset: { message: 1 },
+        }, { upsert: true, returnDocument: "after" });
+    } catch (error) {
+        if (error.code !== 11000) throw error;
+        sync = await ClockSync.findOne(clock);
+    }
+    res.status(202).json(progress(sync));
 });
 
-router.use("/attendance", (_req, res, next) => {
-    res.set("Cache-Control", "no-store");
+router.get("/attendance/sync", admin, async (_req, res) => {
+    res.json(progress(await ClockSync.findOne(clock)));
+});
+
+router.get("/attendance", admin, async (req, res) => {
+    const timeZone = clockZone();
+    const date = req.query.date ?? getDateInTimeZone(new Date(), timeZone);
+    if (typeof date !== "string" || !isValidAttendanceDate(date)) {
+        return res.status(400).json({ message: "Choose a valid attendance date in YYYY-MM-DD format." });
+    }
+
+    const sync = await ClockSync.findOne(clock).select("+roster").lean();
+    const [{ rows, hasSaved, updated }, dates] = await Promise.all([
+        rowsForDate(date, timeZone, sync),
+        Attendance.distinct("date", { "punches.0": { $exists: true } }),
+    ]);
+    const ready = !!sync?.completed || hasSaved;
+    const summary = attendanceSummary(date, timeZone, ready ? rows : [], "saved", sync?.completed || updated);
+    res.json({ ...summary, availableDates: dates.sort().reverse(), ready });
+});
+
+readerRouter.use(rateLimit({ windowMs: 60_000, limit: 50 }), (req, res, next) => {
+    const token = Buffer.from(req.get("Authorization") ?? "");
+    const expected = Buffer.from("Bearer " + secret());
+    if (!configured() || token.length !== expected.length || !timingSafeEqual(token, expected)) {
+        return res.status(401).json({ message: "Office reader authorization failed." });
+    }
     next();
 });
 
-function savedRows(date) {
-    return Attendance.find({ date }).sort({ deviceUserId: 1 }).select("-_id -__v -createdAt").lean();
-}
+readerRouter.post("/poll", async (_req, res) => {
+    const job = await ClockSync.findOneAndUpdate(
+        { ...clock, state: "waiting", deadline: { $gt: new Date() } },
+        { $set: { state: "reading", deadline: new Date(Date.now() + 240_000) } },
+        { returnDocument: "after" },
+    );
+    if (!job) return res.sendStatus(204);
+    res.json({ request: job.request });
+});
 
-// A clock can upload earlier shifts after an account has been deactivated.
-function attendanceEmployees(date, timeZone, deviceUserId) {
-    return User.find({
-        deviceUserId,
-        $or: [
-            { deactivatedAt: null },
-            { $expr: { $gte: [
-                { $dateToString: { date: "$deactivatedAt", format: "%Y-%m-%d", timezone: timeZone } },
-                date,
-            ] } },
-        ],
-    }).select("name department deviceUserId").lean();
-}
-
-async function saveRows(rows, date, timeZone, source) {
-    const records = rows.filter((row) => row.deviceUserId);
-    if (!records.length) return;
-    await Attendance.bulkWrite(records.map((row) => ({
-        updateOne: {
-            filter: { date, deviceUserId: row.deviceUserId },
-            update: { $set: { ...row, date, timeZone, source } },
-            upsert: true,
-        },
-    })));
-}
-
-router.post("/attendance/android-code", admin, limit, async (req, res) => {
-    const date = req.body?.date;
-    if (typeof date !== "string" || !isValidAttendanceDate(date)) return res.status(400).json(invalidDate);
-    const code = date.replaceAll("-", "") + "-" + randomBytes(8).toString("hex").toUpperCase();
-    const expiresAt = new Date(Date.now() + 10 * 60_000);
-    await AttendanceSyncCode.create({
-        _id: codeHash(code), date, expiresAt, admin: req.user._id, authVersion: req.user.authVersion,
+readerRouter.post("/:request/result", express.json({ limit: "28mb" }), async (req, res) => {
+    const filter = { ...clock, request: req.params.request };
+    const current = { ...filter, state: "reading", deadline: { $gt: new Date() } };
+    const rejected = { message: "This read has already finished or expired." };
+    const error = req.body?.error;
+    if (typeof error === "string" && Object.hasOwn(errors, error)) {
+        const failure = await ClockSync.updateOne(current, { $set: { state: "failed", message: errors[error] } });
+        return failure.modifiedCount ? res.sendStatus(204) : res.status(409).json(rejected);
+    }
+    const history = parseHistory(req.body);
+    if (!history) {
+        await ClockSync.updateOne(current, { $set: { state: "failed", message: errors.data } });
+        return res.status(400).json({ message: "Invalid clock data." });
+    }
+    const claim = await ClockSync.updateOne(current, {
+        $set: { state: "saving", deadline: new Date(Date.now() + 10 * 60_000) },
     });
-    res.status(201).json({ code, date, expiresAt });
-});
-
-function validPunch(punch) {
-    return Array.isArray(punch) && punch.length === 2 &&
-        typeof punch[0] === "string" && /^[\w.-]{1,32}$/.test(punch[0]) &&
-        typeof punch[1] === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(punch[1]);
-}
-
-// The phone has a one-use, date-scoped grant. It never receives the admin session.
-router.post("/attendance/android-sync", limit, async (req, res) => {
-    const token = req.get("Authorization")?.match(/^Bearer (\d{8}-[A-F0-9]{16})$/)?.[1];
-    if (!token) return res.status(401).json(invalidCode);
-    const { date, punches } = req.body ?? {};
-    if (typeof date !== "string" || !isValidAttendanceDate(date) ||
-        !Array.isArray(punches) || !punches.length || punches.length > 15000 || !punches.every(validPunch)) {
-        return res.status(400).json({ message: "Choose a date with valid clock punches and retry." });
-    }
-    const grant = await AttendanceSyncCode.findOneAndDelete({
-        _id: codeHash(token), date, expiresAt: { $gt: new Date() },
-    });
-    if (!grant) return res.status(401).json(invalidCode);
-    const adminUser = await User.findOne({ _id: grant.admin, deactivatedAt: null }).select("jobRole +authVersion");
-    if (adminUser?.jobRole !== "Admin" || adminUser.authVersion !== grant.authVersion) {
-        return res.status(403).json(invalidCode);
-    }
-
-    const timeZone = getTimeZone();
-    const [employees, saved] = await Promise.all([
-        attendanceEmployees(date, timeZone, { $exists: true, $nin: ["", null] }),
-        savedRows(date),
-    ]);
-    const rows = mergePhonePunches({ date, timeZone, employees, saved, punches });
-    await saveRows(rows, date, timeZone, "android");
-    const { present, unmatched } = attendanceSummary(date, timeZone, rows).totals;
-    res.json({ date, present, unmatched, message: "Attendance saved. Refresh the Attendance page." });
-});
-
-function savedSummary(date, timeZone, rows) {
-    if (!rows.length) {
-        return attendanceSummary(date, timeZone, [], "saved", new Date());
-    }
-    const latest = rows.reduce((a, b) => a.updatedAt > b.updatedAt ? a : b);
-    const source = rows.some((row) => row.source === "android") ? "android" : "saved";
-    return attendanceSummary(date, latest.timeZone || timeZone, rows, source, latest.updatedAt);
-}
-
-async function closeDeviceClient(client) {
-    if (!client) return;
+    if (!claim.modifiedCount) return res.status(409).json(rejected);
     try {
-        await client.disconnect?.();
-    } catch {
-        // Ignore teardown failures after a timeout or network drop.
+        await saveHistory(history);
+        const result = {
+            state: "complete", completed: new Date(), dateCount: history.days.size,
+            punchCount: history.punchCount,
+        };
+        if (history.names) result.roster = Array.from(history.names, ([userId, name]) => ({ userId, name }));
+        await ClockSync.updateOne(filter, { $set: result, $unset: { deadline: 1, message: 1 } });
+        res.sendStatus(204);
+    } catch (failure) {
+        await ClockSync.updateOne(filter, { $set: { state: "failed", message: errors.save } });
+        throw failure;
     }
-}
-
-async function readClock({ deviceIp, devicePort }) {
-    const device = await getConnectedDevice(deviceIp, devicePort);
-    const deviceUsers = await device.getUsers(deviceIp);
-    const logs = await device.getAttendances(deviceIp);
-    if (!Array.isArray(deviceUsers) || !Array.isArray(logs)) {
-        throw new Error("Clock did not return attendance records.");
-    }
-    return { deviceUsers, logs };
-}
-
-let reading;
-function readOnce(settings) {
-    if (!reading) {
-        let timer;
-        const timeout = new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error("Clock timed out.")), 12000);
-        });
-        reading = Promise.race([readClock(settings), timeout]).finally(() => {
-            clearTimeout(timer);
-            reading = null;
-        });
-    }
-    return reading;
-}
-
-router.get("/attendance", admin, async (req, res) => {
-    const timeZone = getTimeZone();
-    const date = req.query.date ?? getDateInTimeZone(new Date(), timeZone);
-    if (typeof date !== "string" || !isValidAttendanceDate(date)) return res.status(400).json(invalidDate);
-
-    const saved = await savedRows(date);
-    if (saved.some((row) => row.source === "android")) {
-        return res.json(savedSummary(date, timeZone, saved));
-    }
-
-    let clock;
-    try {
-        clock = await readOnce(deviceSettings());
-    } catch (error) {
-        const client = deviceClient;
-        deviceClient = null;
-        deviceConnection = null;
-        void closeDeviceClient(client);
-        if (saved.length) return res.json(savedSummary(date, timeZone, saved));
-        return res.status(error.statusCode || 502).json({
-            message: "The server can't reach the clock and no punches are saved for this date. Sync from Android on the clock's Wi-Fi.",
-        });
-    }
-
-    const { deviceUsers, logs } = clock;
-    const deviceIds = deviceUsers.map((user) => String(user.userId ?? user.deviceUserId ?? "").trim()).filter(Boolean);
-    const employees = await attendanceEmployees(date, timeZone, { $in: deviceIds });
-    const rows = buildAttendanceRows({ deviceUsers, logs, employees, date, timeZone });
-    // A phone upload may have completed while the server was waiting for the clock.
-    if (await Attendance.exists({ date, source: "android" })) {
-        return res.json(savedSummary(date, timeZone, await savedRows(date)));
-    }
-    if (saved.length && !rows.some((row) => row.punches.length) && saved.some((row) => row.punches.length)) {
-        return res.json(savedSummary(date, timeZone, saved));
-    }
-    await saveRows(rows, date, timeZone, "device");
-    return res.json(attendanceSummary(date, timeZone, rows, "device", new Date()));
-});
-
-router.use("/attendance", (error, _req, res, next) => {
-    if (res.headersSent) return next(error);
-    console.error("Attendance operation failed.", error.name);
-    res.status(500).json({ message: "Could not access attendance data. Try again with a new sync code." });
 });
 
 export default router;

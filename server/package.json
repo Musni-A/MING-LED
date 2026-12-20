@@ -5,6 +5,7 @@
   "main": "index.mjs",
   "scripts": {
     "test": "node --test",
+    "clock": "node clock/reader.mjs",
     "s-dev": "nodemon ./src/index.mjs",
     "start": "node ./src/index.mjs"
   },
@@ -25,7 +26,6 @@
     "mongoose": "^9.13.5",
     "multer": "^2.5.0",
     "nodemon": "^3.1.11",
-    "resend": "^6.42.0",
-    "zkteco": "^1.10.1"
+    "resend": "^6.42.0"
   }
 }

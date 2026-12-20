@@ -51,7 +51,7 @@ function parseZktecoWallClock(value) {
 }
 
 function localDateTime(value, formatter) {
-    // Android sends the clock's local timestamps without a UTC offset.
+    // The K1000 reports local wall-clock timestamps without a UTC offset.
     if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(value)) {
         return {
             date: value.slice(0, 10),
@@ -192,31 +192,4 @@ export function attendanceSummary(date, timeZone, rows, source, syncedAt) {
         },
         rows,
     };
-}
-
-// The phone only sends PINs and punch times. Employee names and roles stay on the server.
-export function mergePhonePunches({ date, timeZone, employees, saved, punches }) {
-    const roster = new Map();
-    const times = new Map();
-    function add(userId, time) {
-        if (!roster.has(userId)) roster.set(userId, { userId });
-        if (!times.has(userId)) times.set(userId, new Set());
-        times.get(userId).add(time);
-    }
-    for (const employee of employees) {
-        const userId = normalizeDeviceId(employee.deviceUserId);
-        if (userId) roster.set(userId, { userId });
-    }
-    for (const row of saved) {
-        roster.set(row.deviceUserId, { userId: row.deviceUserId, name: row.deviceName });
-        for (const timestamp of row.punches ?? []) {
-            if (timestamp.startsWith(date + "T")) add(row.deviceUserId, timestamp.slice(11));
-        }
-    }
-    for (const [id, time] of punches) add(id, time);
-    const logs = [];
-    for (const [deviceUserId, values] of times) {
-        for (const value of values) logs.push({ deviceUserId, recordTime: date + "T" + value });
-    }
-    return buildAttendanceRows({ date, timeZone, employees, deviceUsers: [...roster.values()], logs });
 }
