@@ -7,15 +7,10 @@ import {
     isValidAttendanceDate,
 } from "./attendance.mjs";
 
-test("buildAttendanceRows sorts four daily punches and maps the device user", () => {
+test("buildAttendanceRows sorts four daily punches and keeps the clock's user name", () => {
     const rows = buildAttendanceRows({
         date: "2026-12-09",
         deviceUsers: [{ userId: "17", name: "Device Name" }],
-        employees: [{
-            deviceUserId: "17",
-            name: "Employee Name",
-            department: "Factory",
-        }],
         logs: [
             { deviceUserId: "17", recordTime: new Date(2026, 11, 9, 12, 15) },
             { deviceUserId: "17", recordTime: new Date(2026, 11, 9, 3, 30) },
@@ -28,9 +23,6 @@ test("buildAttendanceRows sorts four daily punches and maps the device user", ()
     assert.deepEqual(rows[0], {
         deviceUserId: "17",
         deviceName: "Device Name",
-        employeeName: "Employee Name",
-        department: "Factory",
-        mappingStatus: "matched",
         status: "Checked out",
         checkIn: "03:30",
         breakOut: "04:00",
@@ -47,24 +39,24 @@ test("buildAttendanceRows sorts four daily punches and maps the device user", ()
     });
 });
 
-test("buildAttendanceRows keeps unmatched device users and labels missing and extra punches", () => {
+test("buildAttendanceRows keeps unnamed clock users and labels missing and extra punches", () => {
     const rows = buildAttendanceRows({
         date: "2026-12-09",
         deviceUsers: [
-            { userId: "21", name: "Unlinked" },
+            { userId: "0021", name: "  " },
             { userId: "22", name: "No scans" },
         ],
-        employees: [],
         logs: [
-            { deviceUserId: "21", recordTime: new Date("2026-12-09T03:00:00Z") },
-            { deviceUserId: "21", recordTime: new Date("2026-12-09T04:00:00Z") },
-            { deviceUserId: "21", recordTime: new Date("2026-12-09T05:00:00Z") },
-            { deviceUserId: "21", recordTime: new Date("2026-12-09T06:00:00Z") },
-            { deviceUserId: "21", recordTime: new Date("2026-12-09T07:00:00Z") },
+            { deviceUserId: "0021", recordTime: new Date("2026-12-09T03:00:00Z") },
+            { deviceUserId: "0021", recordTime: new Date("2026-12-09T04:00:00Z") },
+            { deviceUserId: "0021", recordTime: new Date("2026-12-09T05:00:00Z") },
+            { deviceUserId: "0021", recordTime: new Date("2026-12-09T06:00:00Z") },
+            { deviceUserId: "0021", recordTime: new Date("2026-12-09T07:00:00Z") },
         ],
     });
 
-    assert.equal(rows[0].mappingStatus, "unmatched");
+    assert.equal(rows[0].deviceUserId, "0021");
+    assert.equal(rows[0].deviceName, "");
     assert.equal(rows[0].extraPunches, 1);
     assert.equal(rows[0].status, "Checked out");
     assert.equal(rows[1].status, "No attendance");
@@ -85,7 +77,6 @@ test("buildAttendanceRows maps the intermediate punch counts to attendance statu
         const row = buildAttendanceRows({
             date: "2026-12-09",
             deviceUsers: [{ userId: "31", name: "Test" }],
-            employees: [],
             logs: logs.slice(0, punchCount),
         })[0];
         assert.equal(row.status, expected);
@@ -100,7 +91,6 @@ test("buildAttendanceRows groups ZKTeco wall-clock punches without applying the 
             { userId: "41", name: "Device wall clock" },
             { userId: "42", name: "Timestamp" },
         ],
-        employees: [],
         logs: [
             {
                 deviceUserId: "41",

@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { Attendance } from "../mongoose/schema/attendance.mjs";
-import { User } from "../mongoose/schema/users.mjs";
-import { buildAttendanceRows, getDateInTimeZone, isValidAttendanceDate } from "./attendance.mjs";
+import { buildAttendanceRows, isValidAttendanceDate } from "./attendance.mjs";
 
 export const clockZone = () => process.env.ATTENDANCE_TIME_ZONE?.trim() || "Asia/Colombo";
 
@@ -10,7 +9,7 @@ function rosterEntries(users) {
     const names = new Map();
     for (const user of users) {
         if (!user || !validId(user.userId) || typeof user.name !== "string" || user.name.length > 48) return null;
-        names.set(user.userId, user.name);
+        names.set(user.userId, user.name.trim());
     }
     return names;
 }
@@ -46,19 +45,8 @@ export function parseHistory(payload) {
     return { days, names, punchCount };
 }
 
-async function mappedEmployees(timeZone) {
-    const users = await User.find({ deviceUserId: { $exists: true, $nin: ["", null] } })
-        .select("name department deviceUserId +deactivatedAt").lean();
-    return users.map(user => ({
-        ...user, inactive: user.deactivatedAt && getDateInTimeZone(user.deactivatedAt, timeZone),
-    }));
-}
-
-const activeOn = (employees, date) => employees.filter(e => !e.inactive || e.inactive >= date);
-
 export async function saveHistory({ days, names }) {
     const timeZone = clockZone();
-    const employees = await mappedEmployees(timeZone);
     const dates = [...days.keys()].sort();
     // Limit round trips and memory on the first full import. A retry after a
     // dropped upload can safely replay any previously completed batch.
@@ -74,12 +62,10 @@ export async function saveHistory({ days, names }) {
             for (const [userId, times] of day) {
                 const old = previous.get(date + "/" + userId);
                 for (const stamp of old?.punches ?? []) if (stamp.startsWith(date + "T")) times.add(stamp);
-                deviceUsers.push({ userId, name: names?.get(userId) || old?.deviceName || "" });
+                deviceUsers.push({ userId, name: names?.get(userId) ?? old?.deviceName ?? "" });
                 for (const recordTime of times) logs.push({ deviceUserId: userId, recordTime });
             }
-            const rows = buildAttendanceRows({
-                date, timeZone, employees: activeOn(employees, date), deviceUsers, logs,
-            });
+            const rows = buildAttendanceRows({ date, timeZone, deviceUsers, logs });
             for (const row of rows) {
                 const old = previous.get(date + "/" + row.deviceUserId);
                 if (old?.source === "device" && old.timeZone === timeZone &&
@@ -97,17 +83,10 @@ export async function saveHistory({ days, names }) {
 }
 
 export async function rowsForDate(date, timeZone, sync) {
-    const saved = await Attendance.find({ date }).select("-_id -__v -createdAt").lean();
+    const saved = await Attendance.find({ date, "punches.0": { $exists: true } })
+        .select("deviceUserId deviceName punches updatedAt").lean();
     const roster = new Map((sync?.roster ?? []).map(user => [user.userId, user]));
-    const employees = await mappedEmployees(timeZone);
-    const active = activeOn(employees, date);
-    // Older punches remain visible when a person leaves or the clock rotates its logs.
-    for (const employee of employees) {
-        if (employee.inactive && employee.inactive < date) roster.delete(employee.deviceUserId);
-    }
-    if (!sync?.roster?.length) {
-        for (const employee of active) roster.set(employee.deviceUserId, { userId: employee.deviceUserId });
-    }
+    // A punch may outlive its clock user. Keep the last name read from the K1000.
     const logs = [];
     for (const row of saved) {
         const userId = row.deviceUserId;
@@ -115,7 +94,7 @@ export async function rowsForDate(date, timeZone, sync) {
         for (const recordTime of row.punches ?? []) logs.push({ deviceUserId: userId, recordTime });
     }
     const rows = buildAttendanceRows({
-        date, timeZone, employees: active, deviceUsers: [...roster.values()], logs,
+        date, timeZone, deviceUsers: [...roster.values()], logs,
     }).sort((a, b) => a.deviceUserId.localeCompare(b.deviceUserId, "en", { numeric: true }));
     return { rows, hasSaved: saved.length > 0, updated: saved.reduce((last, row) =>
         !last || row.updatedAt > last ? row.updatedAt : last, null) };

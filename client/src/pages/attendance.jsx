@@ -38,24 +38,13 @@ function AttendanceStatus({ status }) {
   );
 }
 
-function EmployeeLabel({ row }) {
-  const name = row.employeeName || row.deviceName || `Device user ${row.deviceUserId}`;
+function ClockUserLabel({ row }) {
+  const id = `Device ID ${row.deviceUserId}`;
 
   return (
     <div className="min-w-0">
-      <p className="truncate font-semibold text-[#122738]">{name}</p>
-      {row.employeeName ? (
-        <p className="truncate text-xs text-slate-500">
-          Device ID: {row.deviceUserId}
-          {row.department ? ` · ${row.department}` : ""}
-        </p>
-      ) : (
-        <p className="text-xs text-amber-700">
-          {row.mappingStatus === "duplicate"
-            ? "Device ID is assigned to multiple employees"
-            : "No matching employee ID/PIN"}
-        </p>
-      )}
+      <p className="break-words font-semibold text-[#122738]">{row.deviceName || id}</p>
+      {row.deviceName && <p className="break-words text-xs text-slate-500">{id}</p>}
     </div>
   );
 }
@@ -160,7 +149,7 @@ export default function Attendance() {
                   Daily attendance
                 </h2>
                 <p className="mt-1 text-sm text-slate-600">
-                  Punches from ZKTeco, matched to your employee records.
+                  Names, device IDs and punches from the ZKTeco K1000.
                 </p>
               </div>
               <div className="flex flex-wrap items-end gap-2">
@@ -273,8 +262,7 @@ export default function Attendance() {
 
             {totals && (
               <p className="text-xs text-slate-500">
-                {totals.deviceUsers} employee and device records · {totals.unmatched} not linked to
-                an employee · Times use {attendance.timeZone}.
+                {totals.deviceUsers} K1000 {totals.deviceUsers === 1 ? "user" : "users"} · Times use {attendance.timeZone}.
               </p>
             )}
 
@@ -307,7 +295,7 @@ export default function Attendance() {
                       </caption>
                       <thead className="bg-slate-50 text-xs text-slate-600">
                         <tr>
-                          <th scope="col" className="px-4 py-3 font-semibold">Employee</th>
+                          <th scope="col" className="px-4 py-3 font-semibold">K1000 user</th>
                           {EVENTS.map(([, label]) => (
                             <th key={label} scope="col" className="px-4 py-3 font-semibold">
                               {label}
@@ -321,7 +309,7 @@ export default function Attendance() {
                         {rows.map((row) => (
                           <tr key={row.deviceUserId} className="hover:bg-slate-50">
                             <td className="max-w-64 px-4 py-3">
-                              <EmployeeLabel row={row} />
+                              <ClockUserLabel row={row} />
                             </td>
                             {EVENTS.map(([field]) => (
                               <td
@@ -349,7 +337,7 @@ export default function Attendance() {
                     {rows.map((row) => (
                       <li key={row.deviceUserId} className="space-y-3 p-4">
                         <div className="flex items-start justify-between gap-3">
-                          <EmployeeLabel row={row} />
+                          <ClockUserLabel row={row} />
                           <AttendanceStatus status={row.status} />
                         </div>
                         <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm">

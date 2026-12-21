@@ -83,12 +83,10 @@ function localDateTime(value, formatter) {
 export function buildAttendanceRows({
     deviceUsers,
     logs,
-    employees,
     date,
     timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
 }) {
     const logsByDeviceId = new Map();
-    const employeesByDeviceId = new Map();
     const formatter = new Intl.DateTimeFormat("en-CA", {
         timeZone,
         year: "numeric",
@@ -99,15 +97,6 @@ export function buildAttendanceRows({
         second: "2-digit",
         hourCycle: "h23",
     });
-
-    for (const employee of employees) {
-        const deviceId = normalizeDeviceId(employee.deviceUserId);
-        if (!deviceId) continue;
-
-        const matches = employeesByDeviceId.get(deviceId) || [];
-        matches.push(employee);
-        employeesByDeviceId.set(deviceId, matches);
-    }
 
     for (const log of logs) {
         const deviceId = normalizeDeviceId(log.deviceUserId ?? log.userId);
@@ -125,8 +114,6 @@ export function buildAttendanceRows({
         );
         const punches = (logsByDeviceId.get(deviceUserId) || [])
             .sort((first, second) => first.sortKey - second.sortKey);
-        const matchingEmployees = employeesByDeviceId.get(deviceUserId) || [];
-        const employee = matchingEmployees.length === 1 ? matchingEmployees[0] : null;
         const punchCount = punches.length;
         const status =
             punchCount === 0
@@ -140,13 +127,6 @@ export function buildAttendanceRows({
         return {
             deviceUserId,
             deviceName: String(deviceUser.name ?? "").trim(),
-            employeeName: employee?.name ?? "",
-            department: employee?.department ?? "",
-            mappingStatus: matchingEmployees.length > 1
-                ? "duplicate"
-                : employee
-                  ? "matched"
-                  : "unmatched",
             status,
             checkIn: punches[0]?.time ?? "",
             breakOut: punches[1]?.time ?? "",
@@ -188,7 +168,6 @@ export function attendanceSummary(date, timeZone, rows, source, syncedAt) {
             onBreak: count("On break"),
             checkedOut: count("Checked out"),
             noAttendance,
-            unmatched: rows.filter((row) => row.mappingStatus === "unmatched").length,
         },
         rows,
     };

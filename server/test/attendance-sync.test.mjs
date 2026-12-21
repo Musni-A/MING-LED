@@ -85,23 +85,50 @@ test("web attendance imports all days, merges retries and keeps history when off
     assert.deepEqual(today.availableDates, ["2026-12-09", "2026-12-08"]);
     assert.equal(today.totals.present, 2);
     const row = today.rows.find(r => r.deviceUserId === "0017");
-    assert.equal(row.employeeName, "employee");
+    assert.equal(row.deviceName, "Clock worker");
+    assert.equal(today.rows.find(r => r.deviceUserId === "0030").deviceName, "");
+    assert.equal(today.rows.find(r => r.deviceUserId === "42").deviceName, "Second worker");
+    assert.ok(!("unmatched" in today.totals));
+    const stored = await Attendance.findOne({ deviceUserId: "0017" }).lean();
+    assert.equal(stored.deviceName, "Clock worker");
+    for (const field of ["employeeName", "department", "mappingStatus"]) {
+        assert.ok(!(field in row));
+        assert.ok(!(field in stored));
+    }
     assert.deepEqual(row.punches, ["2026-12-09T08:30:00"]);
     assert.ok(!JSON.stringify(today).includes("private"));
     assert.equal((await day("2026-12-08")).totals.present, 1);
     assert.equal(clock.connections, 1);
 
     clock.logs = [["0017", "2026-12-09T12:00:01"]];
+    clock.users[0][1] = "New clock name";
     await trigger();
     assert.equal(await poll(settings), "complete");
     const history = (await day("2026-12-09")).rows.find(r => r.deviceUserId === "0017");
+    assert.equal(history.deviceName, "New clock name");
     assert.deepEqual(history.punches, ["2026-12-09T08:30:00", "2026-12-09T12:00:01"]);
     assert.equal((await day("2026-12-08")).totals.present, 1);
     assert.equal(await Attendance.countDocuments(), 3);
 
     await User.updateOne({ username: "employee" }, { deactivatedAt: new Date("2026-12-10T03:00:00Z") });
-    assert.equal((await day("2026-12-09")).rows.find(r => r.deviceUserId === "0017").employeeName, "employee");
-    assert.ok(!(await day("2026-12-11")).rows.some(r => r.deviceUserId === "0017"));
+    assert.equal((await day("2026-12-09")).rows.find(r => r.deviceUserId === "0017").deviceName, "New clock name");
+    const noScans = (await day("2026-12-11")).rows.find(r => r.deviceUserId === "0017");
+    assert.equal(noScans.deviceName, "New clock name");
+    assert.equal(noScans.status, "No attendance");
+
+    // The old directory mapping must never surface when the clock only returns punches.
+    await User.updateOne({ username: "admin" }, { deviceUserId: "9000" });
+    await ClockSync.updateOne({}, { $unset: { roster: 1 } });
+    await Attendance.collection.updateOne({ deviceUserId: "0017" }, {
+        $set: { employeeName: "Old directory name", department: "Factory", mappingStatus: "matched" },
+    });
+    clock.hideRoster = true;
+    await trigger();
+    assert.equal(await poll(settings), "complete");
+    const savedDay = await day("2026-12-09");
+    assert.equal(savedDay.rows.find(r => r.deviceUserId === "0017").deviceName, "New clock name");
+    assert.ok(!savedDay.rows.some(r => r.deviceUserId === "9000"));
+    assert.ok(!JSON.stringify(savedDay).includes("Old directory name"));
     await trigger();
     assert.equal(await poll({ ...settings, clock: { ...settings.clock, key: "" } }), "key");
     assert.equal((await status()).state, "failed");

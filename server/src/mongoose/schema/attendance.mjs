@@ -24,19 +24,6 @@ const attendanceSchema = new mongoose.Schema({
         type: String,
         default: "",
     },
-    employeeName: {
-        type: String,
-        default: "",
-    },
-    department: {
-        type: String,
-        default: "",
-    },
-    mappingStatus: {
-        type: String,
-        enum: ["matched", "unmatched", "duplicate"],
-        required: true,
-    },
     status: {
         type: String,
         enum: ["No attendance", "Working", "On break", "Checked out"],

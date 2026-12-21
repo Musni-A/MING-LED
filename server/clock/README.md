@@ -36,9 +36,11 @@ The computer must be awake and the reader must be running for new imports.
 
 Each read imports all dates available in the clock's 40-byte attendance logs.
 The reader also requests names and PINs from the 72-byte roster when supported.
-The server matches IDs to the employee directory, preserving leading zeros.
-If the roster is unavailable the server uses known employee IDs and punch
-records. No fingerprints, card details, passwords or Comm Key are uploaded.
+Attendance uses the names and IDs from the K1000, preserving leading zeros.
+If the clock's user list is unavailable, saved clock names and punches remain
+visible. Users without a name appear by device ID. Changes in the web app's
+employee directory have no effect on attendance. No fingerprints, card details,
+passwords or Comm Key are uploaded.
 
 Identical device IDs and timestamps count once. Refreshing does not clear the
 clock or delete old database records when the K1000 rotates its logs. Previously
