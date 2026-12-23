@@ -1,7 +1,8 @@
 
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { LockKeyhole, CheckCircle2 } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
+import BrandLogo from "../brandLogo";
 import { resetPassword } from "../../api/userAPI";
 import { clearAccount, passwordError } from "../commonFun/account";
 
@@ -77,9 +78,7 @@ export default function ResetPassword() {
           </div>
         ) : (
           <>
-            <div className="mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-100 text-blue-700">
-              <LockKeyhole size={26} />
-            </div>
+            <BrandLogo className="mb-6" />
 
             <h1 className="text-3xl font-bold text-slate-900">
               Reset Password

@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { requestPasswordReset } from "../../api/userAPI";
 import { Link } from "react-router-dom";
-import { Mail, ArrowRight, CheckCircle } from "lucide-react";
+import { ArrowRight, CheckCircle } from "lucide-react";
+import BrandLogo from "../brandLogo";
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState("");
@@ -36,9 +37,7 @@ export default function ForgotPassword() {
 
       <div className="w-full max-w-md rounded-3xl border border-slate-100 bg-white p-7 shadow-xl sm:p-10">
 
-        <div className="mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-100 text-blue-700">
-          <Mail size={26} />
-        </div>
+        <BrandLogo className="mb-6" />
 
         <h1 className="text-3xl font-bold text-slate-900">
           Forgot Password?
