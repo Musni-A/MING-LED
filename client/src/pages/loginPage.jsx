@@ -31,6 +31,7 @@ function LoginPage() {
       saveAccount(user);
       navigate(homeForRole(user.jobRole), { replace: true });
     } catch (err) {
+      setLogin(false);
       toast.error(
         err.response?.data?.message ||
         err.response?.data?.Message ||
@@ -38,8 +39,6 @@ function LoginPage() {
           ? "Could not reach the MING LED server. Check your connection and try again."
           : "Could not complete sign-in. Please try again.")
       );
-    } finally {
-      setLogin(false);
     }
   };
   
