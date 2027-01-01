@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
     buildAttendanceRows,
     getDateInTimeZone,
+    getDateOneMonthAgoInTimeZone,
     isValidAttendanceDate,
 } from "./attendance.mjs";
 
@@ -116,5 +117,13 @@ test("attendance date helpers validate calendar dates and use the configured zon
     assert.equal(
         getDateInTimeZone(new Date("2026-12-08T19:00:00Z"), "Asia/Kolkata"),
         "2026-12-09"
+    );
+    assert.equal(
+        getDateOneMonthAgoInTimeZone(new Date("2026-03-31T12:00:00Z"), "Asia/Kolkata"),
+        "2026-02-28"
+    );
+    assert.equal(
+        getDateOneMonthAgoInTimeZone(new Date("2024-03-31T12:00:00Z"), "Asia/Kolkata"),
+        "2024-02-29"
     );
 });

@@ -145,4 +145,15 @@ test("web attendance imports all days, merges retries and keeps history when off
     await request("/attendance/reader/" + retry.request + "/result", machine, { logs: [], deviceUsers: [] }, 409);
     assert.equal((await status()).state, "failed");
     assert.equal(await Attendance.countDocuments(), 3);
+
+    await Attendance.create({
+        date: "2026-10-01",
+        timeZone: "Asia/Colombo",
+        deviceUserId: "99",
+        deviceName: "Inactive worker",
+        status: "Working",
+        punches: ["2026-10-01T08:30:00"],
+    });
+    await ClockSync.updateOne({}, { $push: { roster: { userId: "99", name: "Inactive worker" } } });
+    assert.ok(!(await day("2026-12-09")).rows.some(row => row.deviceUserId === "99"));
 });

@@ -150,6 +150,14 @@ export function getDateInTimeZone(date, timeZone) {
     return `${values.year}-${values.month}-${values.day}`;
 }
 
+export function getDateOneMonthAgoInTimeZone(date, timeZone) {
+    const [year, month, day] = getDateInTimeZone(date, timeZone).split("-").map(Number);
+    const target = new Date(Date.UTC(year, month - 2, 1));
+    const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+    target.setUTCDate(Math.min(day, lastDay));
+    return target.toISOString().slice(0, 10);
+}
+
 export function isValidAttendanceDate(value) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
     const parsed = new Date(`${value}T00:00:00.000Z`);

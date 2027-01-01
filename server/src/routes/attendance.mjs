@@ -4,7 +4,12 @@ import express, { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { isAuthenticated, requireRoles } from "../middleware/auth.mjs";
 import { Attendance, ClockSync } from "../mongoose/schema/attendance.mjs";
-import { attendanceSummary, getDateInTimeZone, isValidAttendanceDate } from "../util/attendance.mjs";
+import {
+    attendanceSummary,
+    getDateInTimeZone,
+    getDateOneMonthAgoInTimeZone,
+    isValidAttendanceDate,
+} from "../util/attendance.mjs";
 import { clockZone, parseHistory, rowsForDate, saveHistory } from "../util/clockHistory.mjs";
 
 const router = Router();
@@ -64,16 +69,25 @@ router.get("/attendance/sync", admin, async (_req, res) => {
 
 router.get("/attendance", admin, async (req, res) => {
     const timeZone = clockZone();
-    const date = req.query.date ?? getDateInTimeZone(new Date(), timeZone);
+    const now = new Date();
+    const today = getDateInTimeZone(now, timeZone);
+    const cutoffDate = getDateOneMonthAgoInTimeZone(now, timeZone);
+    const date = req.query.date ?? today;
     if (typeof date !== "string" || !isValidAttendanceDate(date)) {
         return res.status(400).json({ message: "Choose a valid attendance date in YYYY-MM-DD format." });
     }
 
-    const sync = await ClockSync.findOne(clock).select("+roster").lean();
-    const [{ rows, hasSaved, updated }, dates] = await Promise.all([
-        rowsForDate(date, timeZone, sync),
+    const [sync, activeUserIds, dates] = await Promise.all([
+        ClockSync.findOne(clock).select("+roster").lean(),
+        Attendance.distinct("deviceUserId", {
+            date: { $gte: cutoffDate, $lte: today },
+            "punches.0": { $exists: true },
+        }),
         Attendance.distinct("date", { "punches.0": { $exists: true } }),
     ]);
+    const { rows, hasSaved, updated } = await rowsForDate(
+        date, timeZone, sync, new Set(activeUserIds)
+    );
     const ready = !!sync?.completed || hasSaved;
     const summary = attendanceSummary(date, timeZone, ready ? rows : [], "saved", sync?.completed || updated);
     res.json({ ...summary, availableDates: dates.sort().reverse(), ready });

@@ -82,7 +82,7 @@ export async function saveHistory({ days, names }) {
     }
 }
 
-export async function rowsForDate(date, timeZone, sync) {
+export async function rowsForDate(date, timeZone, sync, activeUserIds) {
     const saved = await Attendance.find({ date, "punches.0": { $exists: true } })
         .select("deviceUserId deviceName punches updatedAt").lean();
     const roster = new Map((sync?.roster ?? []).map(user => [user.userId, user]));
@@ -90,11 +90,14 @@ export async function rowsForDate(date, timeZone, sync) {
     const logs = [];
     for (const row of saved) {
         const userId = row.deviceUserId;
+        if (!activeUserIds.has(userId)) continue;
         if (!roster.has(userId)) roster.set(userId, { userId, name: row.deviceName });
         for (const recordTime of row.punches ?? []) logs.push({ deviceUserId: userId, recordTime });
     }
     const rows = buildAttendanceRows({
-        date, timeZone, deviceUsers: [...roster.values()], logs,
+        date, timeZone,
+        deviceUsers: [...roster.values()].filter(user => activeUserIds.has(user.userId)),
+        logs,
     }).sort((a, b) => a.deviceUserId.localeCompare(b.deviceUserId, "en", { numeric: true }));
     return { rows, hasSaved: saved.length > 0, updated: saved.reduce((last, row) =>
         !last || row.updatedAt > last ? row.updatedAt : last, null) };
