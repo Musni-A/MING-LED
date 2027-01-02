@@ -132,7 +132,15 @@ export default function Attendance() {
 
   const syncing = !!steps[sync.state];
   const selected = attendance?.date === date && attendance.ready;
-  const rows = selected ? attendance.rows : [];
+  const rows = selected
+    ? [...attendance.rows].sort((first, second) => {
+        const firstPunch = first.checkIn || "";
+        const secondPunch = second.checkIn || "";
+        if (!firstPunch) return secondPunch ? 1 : 0;
+        if (!secondPunch) return -1;
+        return firstPunch.localeCompare(secondPunch);
+      })
+    : [];
   const totals = selected ? attendance.totals : null;
   const dates = attendance?.availableDates ?? [];
 
